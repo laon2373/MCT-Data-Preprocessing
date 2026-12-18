@@ -35,20 +35,37 @@ FastAPI
 
 ## 2. 실행 방법
 
-프로젝트 최상위 폴더에서 가상환경을 활성화한 뒤 실행합니다.
+Windows x64에서 CPython 3.12와 requirements.txt 조합을 확인했습니다. Linux도 3.12를 기준으로 하며 실행 검증은 남아 있습니다. 저장소 루트에서 새 환경을 만드세요. 같은 이름의 환경이 있으면 다른 이름을 사용하세요.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-python run_app.py
-```
+**Windows PowerShell**
 
-`run_app.py`가 다음을 순서대로 실행합니다.
+~~~powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+.\.venv\Scripts\python run_app.py
+~~~
 
-1. FastAPI 실행
-2. `/health` 연결 확인
-3. Streamlit 통합 대시보드 실행
+**Linux**
 
-종료할 때는 실행한 터미널에서 `Ctrl + C`를 누릅니다.
+~~~bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python run_app.py
+~~~
+
+브라우저에서 http://127.0.0.1:8501 을 열고 Ctrl+C로 종료합니다. API와 UI를 따로 실행할 때는 환경을 활성화하고 두 터미널에서 각각 다음 명령을 사용합니다.
+
+~~~bash
+python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
+python -m streamlit run frontend/app.py --server.address 127.0.0.1
+~~~
+
+- 개발 도구와 노트북은 같은 환경에서 python -m pip install -r requirements-dev.txt 로 설치합니다. 보존된 LSTM 실험만 별도 PyTorch가 필요합니다.
+- 입력은 CP949 LOG입니다. ZIP 안의 LOG는 최대 100개, 압축 해제 합계 1,500,000,000바이트입니다. Streamlit 설정은 업로드당 1024MB입니다. API에 별도 요청 크기 제한을 두지 않았으므로 로컬에서 신뢰할 수 있는 자료만 사용하세요.
+- MCT_MODELS_DIR 기본값은 models/ 입니다. xgboost_model.json, feature_columns.json, train_normal_baseline.csv가 필요합니다.
+- MCT_DASHBOARD_DATA 기본값은 mct_poc_dashboard_common/dashboard/data/ 입니다. M2* 기본 화면은 scored.csv.gz, alarms.csv, novel.csv, events.csv, daily.csv, meta.json을 읽습니다. 벤치마크는 bench.csv를 사용합니다. MCT_M2_MODEL 기본값은 해당 데이터 폴더의 model_artifacts.joblib입니다. 신뢰하는 출처의 모델만 로드하세요.
+- 경로 변경 시 실행 전에 환경 변수에 절대 경로를 설정합니다. 비교 화면은 reports/model_comparison/의 CSV를 참조합니다. 한글 PDF에는 Windows 맑은 고딕 또는 Linux /usr/share/fonts/truetype/nanum/NanumGothic.ttf가 필요합니다.
+- 현재 연구 자료에 의존합니다. 완전 합성 데이터로 재학습하는 공개 데모는 Phase 2 범위입니다. **공개 승인 전** [검토 대장](docs/disclosure.md)을 확인하세요.
 
 ---
 
@@ -86,51 +103,15 @@ python run_app.py
 
 ---
 
-## 4. 주요 폴더 구조
+## 4. 서비스 구성
 
-```text
-MCT-Data-Preprocessing/
-│
-├─ run_app.py
-├─ api/
-│  └─ main.py
-│
-├─ src/
-│  ├─ inference_pipeline.py
-│  ├─ parse_mct_log.py
-│  ├─ build_clean_dataset.py
-│  ├─ validate_mct_data.py
-│  └─ eda_mct.py
-│
-├─ models/
-│  ├─ xgboost_model.json
-│  ├─ feature_columns.json
-│  └─ train_normal_baseline.csv
-│
-├─ mct_poc_dashboard_common/
-│  └─ dashboard/
-│     ├─ streamlit_integrated.py
-│     ├─ xgb_view.py
-│     ├─ comparison_view.py
-│     ├─ m2_upload_pipeline.py
-│     ├─ pipeline_core.py
-│     ├─ regenerate.py
-│     ├─ data/
-│     ├─ experiments/
-│     └─ reports/
-│
-├─ data/
-│  └─ raw/
-│
-├─ output/
-├─ notebooks/
-├─ reports/
-├─ scripts/
-├─ web_report/
-└─ archive/
-```
-
----
+- backend/config.py 에서 경로와 로컬 API 주소를 관리합니다.
+- backend/preprocessing/ 에서 파싱, 정제, 검증, 절삭 구간, Window 및 ZIP 목록 검사를 담당합니다.
+- backend/inference/ 아래 m2/와 xgboost/에서 모델별 추론을 담당합니다.
+- backend/api/는 HTTP 요청과 응답 수명, backend/services/는 응답 변환·요약·PDF를 담당합니다.
+- frontend/app.py 에서 화면을 선택하고 views/에서 표시하며 client.py에서 API에 요청합니다.
+- api/main.py, src/의 기존 진입점과 기존 대시보드 경로는 호환용으로 유지합니다. src/eda_mct.py 는 별도 분석 코드입니다.
+- [변경 및 실행 기록](docs/phase1.md) · [알고리즘 검토](docs/risks.md) · [QA 작업 공간](tests/README.md)
 
 ## 5. 데이터 분석 및 실험 자료
 
@@ -164,8 +145,9 @@ POST /predict
 POST /predict/m2
 ```
 
-- `/predict` : XGBoost 분석
-- `/predict/m2` : M2* 분석
+- `/predict`는 LOG 하나를 받아 JSON으로 반환합니다. XGBoost ZIP은 클라이언트가 파일별 요청 후 합칩니다.
+- `/predict/m2`는 LOG 또는 ZIP을 받아 결과 ZIP으로 반환합니다. 두 POST 모두 multipart 필드명은 file입니다.
+- `/health`는 프로세스 응답만 확인합니다. 모델 ready 표시는 고정값입니다.
 
 ---
 

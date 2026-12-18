@@ -1,3 +1,5 @@
+> Phase 1 이후 실행 방법은 [README](README.md), 파일 이동과 검증 결과는 [변경 기록](docs/phase1.md)을 참고하세요. 아래는 이전 연구 시점의 기록으로 경로와 남은 작업이 현재와 다를 수 있습니다.
+
 # PROJECT_STATUS.md
 
 ## 프로젝트
