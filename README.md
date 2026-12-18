@@ -65,7 +65,19 @@ python -m streamlit run frontend/app.py --server.address 127.0.0.1
 - MCT_MODELS_DIR 기본값은 models/ 입니다. xgboost_model.json, feature_columns.json, train_normal_baseline.csv가 필요합니다.
 - MCT_DASHBOARD_DATA 기본값은 mct_poc_dashboard_common/dashboard/data/ 입니다. M2* 기본 화면은 scored.csv.gz, alarms.csv, novel.csv, events.csv, daily.csv, meta.json을 읽습니다. 벤치마크는 bench.csv를 사용합니다. MCT_M2_MODEL 기본값은 해당 데이터 폴더의 model_artifacts.joblib입니다. 신뢰하는 출처의 모델만 로드하세요.
 - 경로 변경 시 실행 전에 환경 변수에 절대 경로를 설정합니다. 비교 화면은 reports/model_comparison/의 CSV를 참조합니다. 한글 PDF에는 Windows 맑은 고딕 또는 Linux /usr/share/fonts/truetype/nanum/NanumGothic.ttf가 필요합니다.
-- 현재 연구 자료에 의존합니다. 완전 합성 데이터로 재학습하는 공개 데모는 Phase 2 범위입니다. **공개 승인 전** [검토 대장](docs/disclosure.md)을 확인하세요.
+- 기존 서비스에는 연구 자료가 필요합니다. Phase 2 생성기는 기업 자료 없이 동작합니다. 합성 모델 재학습과 서비스 교체는 후속 범위입니다. **공개 승인 전** [검토 대장](docs/disclosure.md)을 확인하세요.
+
+### Phase 2 합성 LOG 생성
+
+Python 3.12 표준 라이브러리만 사용합니다. 프로젝트 루트에서 실행하세요.
+
+```bash
+python scripts/generate_synthetic_data.py --seed 42 --cycles 2 1 1 --qa --output output/demo-v1
+```
+
+Train, Validation, Test에 정상 및 이상 LOG와 ZIP을 생성합니다. 정답은 labels.csv, 설정과 세션 목록은 manifest.json에 저장합니다. QA 입력은 --qa를 지정할 때만 별도 폴더에 생성됩니다. 기존 경로를 덮어쓰지 않으므로 재실행 시 새 경로를 지정하세요.
+
+[생성 옵션과 검증 결과](docs/synthetic-data.md) · [로그 및 정답 데이터 계약](docs/data-requirements.md)
 
 ---
 
