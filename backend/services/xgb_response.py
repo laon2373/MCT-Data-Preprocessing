@@ -346,12 +346,15 @@ def analyze_log(temp_path, filename):
             feature_names=feature_columns,
         )
 
-        contributions = explain_model.get_booster().predict(
+        booster = explain_model.get_booster()
+        # Fixed-round training has no early stopping metadata.
+        best = getattr(explain_model, "best_iteration", None)
+        contributions = booster.predict(
             dmatrix,
             pred_contribs=True,
             iteration_range=(
                 0,
-                explain_model.best_iteration + 1,
+                best + 1 if best is not None else booster.num_boosted_rounds(),
             ),
         )[0]
 
@@ -611,6 +614,8 @@ def analyze_log(temp_path, filename):
 
     return {
         "filename": filename,
+        "upload_start_date": output["upload_start_date"],
+        "upload_end_date": output["upload_end_date"],
         "parsed_rows": int(output["written_rows"]),
         "clean_rows": clean_rows,
         "cutting_rows": cutting_rows,

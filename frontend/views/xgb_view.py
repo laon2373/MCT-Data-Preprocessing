@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-MCT 3호 지도학습 이상 패턴 분석 대시보드
+합성 MCT 지도학습 이상 패턴 분석 대시보드
 
 지원:
 - 단일 .log 분석
@@ -12,7 +12,6 @@ MCT 3호 지도학습 이상 패턴 분석 대시보드
 
 주의:
 - Anomaly Score는 실제 고장 확률이 아니다.
-- P95/P99는 실제 2026년 5월 로그 분포의 참고값이지 고장 판정 임계값이 아니다.
 """
 
 from __future__ import annotations
@@ -27,8 +26,6 @@ import streamlit as st
 
 from backend.services.xgb_summary import (
     FEATURE_NAME_MAP,
-    REFERENCE_P95,
-    REFERENCE_P99,
     analysis_period_text,
     build_reason_lines,
     format_dt,
@@ -36,7 +33,6 @@ from backend.services.xgb_summary import (
     normalize_single_result,
     percent_change_text,
     safe_float,
-    score_level,
     selected_window_explanation,
     status_label,
     uploaded_period_text,
@@ -51,6 +47,7 @@ except ImportError:
 from backend.services.pdf_report import make_pdf_report
 from frontend.client import analyze_zip as request_zip
 from frontend.client import api_predict_log
+from frontend.views.comparison_view import render_model_results
 
 
 def analyze_zip(uploaded_bytes):
@@ -71,367 +68,58 @@ def analyze_zip(uploaded_bytes):
         progress.empty()
 
 
+from frontend.theme import NOBAR, T, kpi_row, section, style
+from frontend.views.home import sample_path
+
+
 def render_xgb_view():
-    """통합 대시보드 안에서 기존 XGBoost 화면을 렌더링한다."""
-    st.markdown("##### 지도학습 XGBoost 분석")
-    st.caption(
-        "단일 `.log` 또는 여러 날짜의 `.log`가 들어 있는 `.zip`을 업로드하면 "
-        "저장된 XGBoost 모델로 1분 절삭 Window의 이상 패턴을 분석합니다."
-    )
-
-    # =========================================================
-    # 디자인 토큰
-    # =========================================================
-
-    # 통합 대시보드의 M2* 화면과 같은 팔레트 사용
-    T = {
-        "blue": "#3987e5",
-        "aqua": "#199e70",
-        "orange": "#d95926",
-        "red": "#d03b3b",
-        "green": "#0ca30c",
-        "yellow": "#fab219",
-        "ink": "#ffffff",
-        "ink2": "#c3c2b7",
-        "muted": "#898781",
-        "grid": "#232322",
-        "axis": "#383835",
-        "surface": "#1a1a19",
-        "surface2": "#1a1a19",
-        "border": "rgba(255,255,255,.08)",
-    }
-
-    FONT = '"Malgun Gothic", "Segoe UI", system-ui, sans-serif'
-    PLOT_CONFIG = {
-        "displayModeBar": False,
-        "responsive": True,
-    }
-
-    # =========================================================
-    # CSS
-    # =========================================================
-
-    st.markdown(
-        f"""
-        <style>
-        .block-container {{
-            padding-top: 2rem;
-            padding-bottom: 4rem;
-            max-width: 1240px;
-        }}
-
-        h1, h2, h3, h4 {{
-            letter-spacing: -0.02em;
-        }}
-
-        .hero-title {{
-            font-size: 1.85rem;
-            font-weight: 800;
-            color: {T["ink"]};
-            margin-bottom: .35rem;
-        }}
-
-        .hero-sub {{
-            color: {T["ink2"]};
-            font-size: .92rem;
-            line-height: 1.65;
-            margin-bottom: .65rem;
-        }}
-
-        .chips {{
-            display: flex;
-            gap: 8px;
-            flex-wrap: wrap;
-            margin: 4px 0 12px;
-        }}
-
-        .chip {{
-            font-size: .79rem;
-            color: {T["ink2"]};
-            background: {T["surface"]};
-            border: 1px solid {T["border"]};
-            border-radius: 999px;
-            padding: 4px 11px;
-        }}
-
-        .section-kicker {{
-            color: {T["blue"]};
-            font-weight: 800;
-            font-size: .70rem;
-            letter-spacing: .07em;
-            margin-top: 1.2rem;
-            margin-bottom: .2rem;
-        }}
-
-        .section-title {{
-            color: {T["ink"]};
-            font-size: 1.25rem;
-            font-weight: 800;
-            margin-bottom: .25rem;
-        }}
-
-        .section-sub {{
-            color: {T["muted"]};
-            font-size: .84rem;
-            line-height: 1.55;
-            margin-bottom: .75rem;
-        }}
-
-        .kpi-row {{
-            display: flex;
-            gap: 12px;
-            flex-wrap: wrap;
-            margin: 5px 0 8px;
-        }}
-
-        .kpi {{
-            flex: 1 1 0;
-            min-width: 118px;
-            background: {T["surface"]};
-            border: 1px solid {T["border"]};
-            border-radius: 12px;
-            padding: 12px 14px 10px;
-        }}
-
-        .kpi-label {{
-            font-size: .79rem;
-            color: {T["ink2"]};
-            margin-bottom: 5px;
-        }}
-
-        .kpi-value {{
-            font-size: 1.62rem;
-            font-weight: 600;
-            color: {T["ink"]};
-            line-height: 1.2;
-        }}
-
-        .kpi-sub {{
-            font-size: .72rem;
-            color: {T["muted"]};
-            margin-top: 5px;
-            line-height: 1.45;
-        }}
-
-        .dot {{
-            display: inline-block;
-            width: 10px;
-            height: 10px;
-            margin-right: 7px;
-            border-radius: 50%;
-            vertical-align: 1px;
-        }}
-
-        .panel {{
-            background: {T["surface"]};
-            border: 1px solid {T["border"]};
-            border-radius: 12px;
-            padding: 14px 16px;
-            line-height: 1.7;
-            margin-bottom: 10px;
-        }}
-
-        .panel-title {{
-            font-size: .92rem;
-            font-weight: 600;
-            color: {T["ink"]};
-            margin-bottom: 6px;
-        }}
-
-        .panel-text {{
-            color: {T["ink2"]};
-            font-size: .84rem;
-        }}
-
-        .warning-panel {{
-            background: rgba(217,119,6,.08);
-            border: 1px solid rgba(217,119,6,.3);
-            border-radius: 12px;
-            padding: 14px 16px;
-            line-height: 1.7;
-            margin-bottom: 10px;
-        }}
-
-        .good-panel {{
-            background: rgba(39,179,106,.07);
-            border: 1px solid rgba(39,179,106,.28);
-            border-radius: 12px;
-            padding: 14px 16px;
-            line-height: 1.7;
-            margin-bottom: 10px;
-        }}
-
-        .small-note {{
-            color: {T["muted"]};
-            font-size: .74rem;
-            line-height: 1.5;
-        }}
-
-        .pdf-note {{
-            background: rgba(57,135,229,.07);
-            border: 1px solid rgba(57,135,229,.25);
-            border-radius: 10px;
-            padding: 10px 12px;
-            color: {T["ink2"]};
-            font-size: .78rem;
-            line-height: 1.55;
-        }}
-
-        [data-testid="stDataFrame"] * {{
-            font-variant-numeric: tabular-nums;
-        }}
-
-        div[data-testid="stExpander"] {{
-            border: 1px solid {T["border"]};
-            border-radius: 10px;
-        }}
-
-        [data-testid="stFileUploader"] section {{
-            border-radius: 12px;
-        }}
-
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # =========================================================
-    # 공통 Helper
-    # =========================================================
-
-    def kpi_row(items):
-        tiles = []
-
-        for item in items:
-            dot = (
-                f'<span class="dot" style="background:{item["dot"]}"></span>'
-                if item.get("dot")
-                else ""
-            )
-
-            sub = (
-                f'<div class="kpi-sub">{html.escape(str(item["sub"]))}</div>'
-                if item.get("sub")
-                else ""
-            )
-
-            tiles.append(
-                '<div class="kpi">'
-                f'<div class="kpi-label">{html.escape(str(item["label"]))}</div>'
-                f'<div class="kpi-value">{dot}{html.escape(str(item["value"]))}</div>'
-                f"{sub}"
-                "</div>"
-            )
-
-        st.markdown(
-            f'<div class="kpi-row">{"".join(tiles)}</div>',
-            unsafe_allow_html=True,
-        )
-
-    def section(kicker, title, subtitle=""):
-        st.markdown(
-            f"""
-            <div class="section-kicker">{html.escape(kicker)}</div>
-            <div class="section-title">{html.escape(title)}</div>
-            <div class="section-sub">{html.escape(subtitle)}</div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    def style_figure(fig, height=420, legend=True):
-        fig.update_layout(
-            height=height,
-            margin=dict(l=10, r=12, t=48, b=10),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(
-                family=FONT,
-                size=12,
-                color=T["ink2"],
-            ),
-            hovermode="x unified",
-            showlegend=legend,
-            legend=dict(
-                orientation="h",
-                x=1,
-                xanchor="right",
-                y=1.02,
-                yanchor="bottom",
-                bgcolor="rgba(0,0,0,0)",
-            ),
-        )
-
-        fig.update_xaxes(
-            gridcolor=T["grid"],
-            linecolor=T["axis"],
-            zeroline=False,
-        )
-
-        fig.update_yaxes(
-            gridcolor=T["grid"],
-            linecolor=T["axis"],
-            zeroline=False,
-        )
-
-        return fig
-
-    # =========================================================
-    # 파일 업로드 및 분석
-    # =========================================================
-
-    with st.container(border=True):
-        st.markdown("##### 지도학습 XGBoost 분석 데이터")
-
-        st.caption(
-            "단일 `.log` 또는 여러 날짜의 `.log`가 들어 있는 `.zip`을 업로드하면 저장된 XGBoost 모델로 분석합니다. 업로드 데이터로 모델을 다시 학습하지 않습니다."
-        )
-
-        uploaded_file = st.file_uploader(
-            "MCT 로그",
-            type=[
-                "log",
-                "zip",
-            ],
+    with st.container(border=True, key="inputs"):
+        source = st.segmented_control(
+            "입력 선택",
+            ["로그 업로드", "정상 예시", "이상 주입 예시"],
+            default="로그 업로드",
             label_visibility="collapsed",
         )
-
-        current_hash = None
-
-        if uploaded_file is not None:
-            file_bytes = uploaded_file.getvalue()
-
-            current_hash = hashlib.sha1(file_bytes).hexdigest()
-
-            file_size = uploaded_file.size / 1024 / 1024
-
-            suffix = Path(uploaded_file.name).suffix.lower()
-
-            col1, col2, col3 = st.columns([2.5, 1, 1])
-
-            with col1:
-                st.markdown(f"**파일**　`{uploaded_file.name}`")
-
-            with col2:
-                st.markdown(f"**크기**　{file_size:.2f} MB")
-
-            with col3:
-                st.markdown(
-                    "**분석 방식**　"
-                    + ("다중 로그" if suffix == ".zip" else "단일 로그")
+        if not source:
+            st.info("분석할 입력을 선택하세요.")
+            return
+        if source == "로그 업로드":
+            uploaded_file = st.file_uploader(
+                "MCT 로그", type=["log", "zip"], label_visibility="collapsed"
+            )
+            if uploaded_file is None:
+                st.caption(
+                    "LOG 또는 ZIP을 선택하거나 합성 Test 예시로 분석을 시작하세요."
                 )
-
+                return
+            filename, file_bytes = uploaded_file.name, uploaded_file.getvalue()
+        else:
+            try:
+                sample = sample_path("normal" if source == "정상 예시" else "anomaly")
+                filename, file_bytes = sample.name, sample.read_bytes()
+            except (OSError, ValueError, KeyError, TypeError):
+                st.info("합성 Test 로그가 없습니다. 실험 폴더를 확인하세요.")
+                return
+        current_hash = (filename, hashlib.sha256(file_bytes).hexdigest())
+        suffix = Path(filename).suffix.lower()
+        left, right = st.columns([3, 1], vertical_alignment="center")
+        left.caption(
+            f"{filename}  ·  {len(file_bytes) / 1024:,.1f} KB  ·  {'ZIP 일괄 분석' if suffix == '.zip' else '단일 LOG'}"
+        )
+        with right:
             if st.button(
                 "분석 시작",
                 type="primary",
                 width="stretch",
             ):
+                st.session_state.pop("supervised_result", None)
                 try:
                     if suffix == ".log":
                         with st.spinner(
                             "로그 정제 → 절삭 구간 추출 → XGBoost 추론 중..."
                         ):
                             raw_result = api_predict_log(
-                                uploaded_file.name,
+                                filename,
                                 file_bytes,
                             )
 
@@ -444,23 +132,23 @@ def render_xgb_view():
 
                     st.session_state["supervised_file_hash"] = current_hash
 
-                    st.success("분석이 완료되었습니다.")
-
                 except requests.exceptions.ConnectionError:
                     st.error(
                         "FastAPI 서버에 연결할 수 없습니다. "
                         "`python -m uvicorn api.main:app --reload` 실행 여부를 확인해주세요."
                     )
 
+                    return
                 except requests.exceptions.Timeout:
                     st.error("로그 분석 요청 시간이 초과되었습니다.")
+                    return
 
                 except Exception as exc:
-                    st.error(f"분석 중 오류: {exc}")
+                    st.error(f"분석 실패 · {exc}")
+                    return
 
     has_result = (
-        uploaded_file is not None
-        and "supervised_result" in st.session_state
+        "supervised_result" in st.session_state
         and st.session_state.get("supervised_file_hash") == current_hash
     )
 
@@ -470,12 +158,12 @@ def render_xgb_view():
 
     if has_result:
         result = st.session_state["supervised_result"]
-
+        policy = result["score_policy"]
+        threshold = policy["threshold"]
+        p95, p99 = policy["p95"], policy["p99"]
         score_max = safe_float(result.get("score_max"))
 
         score_mean = safe_float(result.get("score_mean"))
-
-        level, level_color = score_level(score_max)
 
         highest = result.get("highest_window") or {}
 
@@ -486,23 +174,15 @@ def render_xgb_view():
         upload_period = uploaded_period_text(result)
         ai_period = analysis_period_text(result)
 
-        st.markdown(
-            '<div class="chips">'
-            f'<span class="chip">{html.escape(mode_text)}</span>'
-            f'<span class="chip">분석 파일 {int(result.get("file_count", 1))}개</span>'
-            f'<span class="chip">업로드 데이터 기간 {html.escape(upload_period)}</span>'
-            f'<span class="chip">AI 분석 기간 {html.escape(ai_period)}</span>'
-            f'<span class="chip">AI 분석 구간 {int(result.get("supported_windows", 0)):,}개</span>'
-            "</div>",
-            unsafe_allow_html=True,
-        )
-
         # PDF
         pdf_col1, pdf_col2 = st.columns([4, 1])
 
         with pdf_col1:
             st.caption(
-                "분석 결과를 확인한 뒤 필요한 경우 PDF 요약 보고서로 저장할 수 있습니다."
+                f"{mode_text} · {result['file_count']}개 파일 · {upload_period}　/　절삭 기록 {ai_period}"
+            )
+            st.caption(
+                f"정상 Validation 참고선　P95 {p95:.5f}　·　P99 {p99:.5f}　 /　합성 이상 기준 ≥ {threshold:g}"
             )
 
         with pdf_col2:
@@ -518,20 +198,14 @@ def render_xgb_view():
                 )
 
             except Exception as exc:
-                st.button(
-                    "PDF 보고서",
-                    disabled=True,
-                    width="stretch",
-                )
-
                 st.caption(str(exc))
 
         tab1, tab2, tab3, tab4 = st.tabs(
             [
-                "① 전체 이상 패턴 흐름",
-                "② 확인이 필요한 시간대",
-                "③ 가공 데이터 현황",
-                "④ AI 분석 기준",
+                "점수 추이",
+                "구간 상세",
+                "가공 데이터 현황",
+                "판정 기준",
             ]
         )
 
@@ -540,115 +214,56 @@ def render_xgb_view():
         # =====================================================
 
         with tab1:
-            overview_title = (
-                "한 달 전체 이상 패턴 흐름"
-                if result.get("analysis_mode") == "zip"
-                else "단일 로그 이상 패턴 흐름"
+            scores = pd.Series(
+                [row["anomaly_score"] for row in result["window_details"]], dtype=float
             )
-
-            overview_subtitle = (
-                "월간 로그에서 AI가 학습한 이상 패턴과 유사한 변화가 언제 나타났는지 확인합니다."
-                if result.get("analysis_mode") == "zip"
-                else "이 로그에서 AI가 학습한 이상 패턴과 유사한 변화가 나타났는지 확인합니다."
-            )
-
-            section(
-                "OVERVIEW",
-                overview_title,
-                overview_subtitle,
-            )
-
-            highest_tool = highest.get("current_tool", "-")
-
-            highest_time = format_dt(
-                highest.get("window_start"),
-                with_date=(result.get("analysis_mode") == "zip"),
-            )
-
+            positive = int(scores.ge(threshold).sum())
+            observed = int((scores.ge(p95) & scores.lt(threshold)).sum())
+            unsupported = result["unsupported_windows"]
+            short = result["insufficient_windows"]
             kpi_row(
                 [
-                    {
-                        "label": "AI 분석 결과",
-                        "value": level,
-                        "dot": level_color,
-                        "sub": "P95/P99 실제 로그 분포 기준",
-                    },
-                    {
-                        "label": "가장 높은 이상 패턴 점수",
-                        "value": (f"{score_max:.4f}" if score_max is not None else "-"),
-                        "sub": (
-                            f"평균 {score_mean:.4f}"
-                            if score_mean is not None
-                            else "평균 없음"
-                        ),
-                    },
-                    {
-                        "label": "가장 높은 점수의 공구",
-                        "value": f"T{int(highest_tool):02d}"
-                        if str(highest_tool).isdigit()
-                        else "-",
-                        "sub": highest_time,
-                    },
-                    {
-                        "label": "실제 절삭 데이터",
-                        "value": f"{int(result.get('cutting_rows', 0)):,}",
-                        "sub": "RUN & RPM>0 & FEED>0",
-                    },
-                    {
-                        "label": "사용 공구 / AI 분석 가능",
-                        "value": f"{int(result.get('used_tool_count', 0))}종 / {len(result.get('supported_tools', []))}종",
-                        "sub": "정상 기준이 없는 공구는 AI 상세 분석에서 제외",
-                    },
+                    dict(
+                        label="최고 점수",
+                        value=f"{score_max:.4f}" if score_max is not None else "—",
+                        sub=f"평균 {score_mean:.4f}"
+                        if score_mean is not None
+                        else "점수 없음",
+                    ),
+                    dict(
+                        label="일반 범위",
+                        value=f"{int(scores.lt(min(threshold, p95)).sum()):,}",
+                        unit="개",
+                        dot=T["good"],
+                        sub="관찰 기준 미만",
+                    ),
+                    dict(
+                        label="주의 · 관찰",
+                        value=f"{observed:,}",
+                        unit="개",
+                        dot=T["warn"],
+                        sub="P95 이상 · 이상 기준 미만",
+                    ),
+                    dict(
+                        label="이상 판정",
+                        value=f"{positive:,}",
+                        unit="개",
+                        dot=T["critical"],
+                        sub=f"점수 {threshold:g} 이상",
+                    ),
+                    dict(
+                        label="분석 제외",
+                        value=f"{unsupported + short:,}",
+                        unit="개",
+                        dot=T["muted"],
+                        sub=f"기준 없음 {unsupported:,} · 표본 부족 {short:,}",
+                    ),
                 ]
             )
-
-            detail_for_summary = pd.DataFrame(
-                result.get(
-                    "window_details",
-                    [],
+            if highest:
+                st.caption(
+                    f"최고 점수 구간　{format_dt(highest['window_start'])}　·　공구 T{int(highest['current_tool']):02d}　·　분석 가능 {len(scores):,}개"
                 )
-            )
-
-            if not detail_for_summary.empty:
-                score_values = pd.to_numeric(
-                    detail_for_summary["anomaly_score"],
-                    errors="coerce",
-                ).dropna()
-
-                total_ai = int(len(score_values))
-                p95_count = int((score_values >= REFERENCE_P95).sum())
-                p99_count = int((score_values >= REFERENCE_P99).sum())
-                score_09_count = int((score_values >= 0.9).sum())
-
-                p99_ratio = p99_count / total_ai * 100 if total_ai > 0 else 0.0
-                score_09_ratio = (
-                    score_09_count / total_ai * 100 if total_ai > 0 else 0.0
-                )
-
-                highest_desc = (
-                    f"{format_dt(highest.get('window_start'))} · "
-                    f"Tool {highest.get('current_tool', '-')}"
-                    if highest
-                    else "-"
-                )
-
-                st.markdown(
-                    f"""
-                    <div class="panel">
-                    <div class="panel-title">그래서 무엇을 확인하면 되나요?</div>
-                    <div class="panel-text">
-                    전체 <b>{total_ai:,}개 1분 분석 구간</b> 중
-                    <b>{p99_count:,}개({p99_ratio:.2f}%)</b>가 실제 5월 로그의 상위 1% 참고선(P99) 이상이었고,
-                    그중 <b>{score_09_count:,}개({score_09_ratio:.2f}%)</b>는 이상 패턴 점수가 0.9 이상이었습니다.<br>
-                    먼저 <b>{highest_desc}</b>와 같은 높은 점수 시간대의
-                    <b>공구 교체·공정 전환 여부</b>를 확인한 뒤, 부하·RPM 변화를 함께 보는 것이 좋습니다.<br>
-                    <span class="small-note">높은 점수는 고장 확정이 아닙니다. 공구 교체·절삭 종료 같은 정상 공정 변화에서도 높아질 수 있습니다.</span>
-                    </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
             score_df = pd.DataFrame(
                 result.get(
                     "score_series",
@@ -674,7 +289,7 @@ def render_xgb_view():
 
             elif score_df.empty:
                 st.info(
-                    "이 파일에는 실제 절삭 데이터가 없어 AI 이상 패턴 점수를 계산할 1분 구간이 없습니다."
+                    "점수를 계산할 수 있는 구간이 없습니다. 절삭 표본 수와 공구별 정상 기준을 확인하세요."
                 )
 
             else:
@@ -684,7 +299,20 @@ def render_xgb_view():
                     go.Scatter(
                         x=score_df["window_start"],
                         y=score_df["anomaly_score"],
-                        mode="lines",
+                        mode="markers"
+                        if result.get("analysis_mode") == "zip"
+                        else "lines+markers",
+                        marker=dict(
+                            size=7,
+                            color=[
+                                T["critical"]
+                                if n >= threshold
+                                else T["warn"]
+                                if n >= p95
+                                else T["good"]
+                                for n in score_df.anomaly_score
+                            ],
+                        ),
                         name="이상 패턴 점수",
                         line=dict(
                             color=T["blue"],
@@ -697,57 +325,49 @@ def render_xgb_view():
                 )
 
                 fig.add_hline(
-                    y=REFERENCE_P95,
+                    y=p95,
                     line_dash="dash",
                     line_color=T["yellow"],
-                    annotation_text=(f"상위 5% 참고선 {REFERENCE_P95:.4f}"),
+                    annotation_text=(f"P95 {p95:.5f}"),
                     annotation_position="top left",
                 )
 
                 fig.add_hline(
-                    y=REFERENCE_P99,
+                    y=p99,
                     line_dash="dot",
-                    line_color=T["red"],
-                    annotation_text=(f"상위 1% 참고선 {REFERENCE_P99:.4f}"),
+                    line_color=T["orange"],
+                    annotation_text=(f"P99 {p99:.5f}"),
                     annotation_position="top right",
                 )
 
-                # 31일처럼 P99가 너무 높으면 그래프가 눌리지 않도록
-                # 실제 데이터와 P95 중심으로 보되 P99는 필요 시 자동 포함.
-                data_max = float(score_df["anomaly_score"].max())
-
-                y_top = max(
-                    data_max * 1.12,
-                    REFERENCE_P95 * 1.20,
+                fig.add_hline(
+                    y=threshold,
+                    line_color=T["red"],
+                    annotation_text=f"이상 기준 {threshold:g}",
                 )
-
-                if data_max >= (REFERENCE_P99 * 0.65):
-                    y_top = max(
-                        y_top,
-                        REFERENCE_P99 * 1.08,
-                    )
-
+                zoom = st.toggle(
+                    "정상 참고선 주변 확대",
+                    help="낮은 점수 구간을 확대합니다. 범위 밖 이상 점수는 전체 보기에서 확인하세요.",
+                )
                 fig.update_yaxes(
-                    range=[
-                        0,
-                        y_top,
-                    ]
+                    range=[0, max(p99 * 1.65, 1e-6) if zoom else 1.06],
+                    title="이상 패턴 점수",
                 )
 
-                style_figure(
+                style(
                     fig,
-                    height=430,
+                    height=360,
+                    legend=False,
+                    top=20,
                 )
 
                 st.plotly_chart(
                     fig,
                     width="stretch",
-                    config=PLOT_CONFIG,
+                    config=NOBAR,
                 )
-
             st.caption(
-                "P95/P99는 2026년 5월 실제 로그 Score 분포의 참고값입니다. "
-                "고장 판정 임계값이 아니며 공구 교체·공정 전환에서도 높은 점수가 나타날 수 있습니다."
+                "P95와 P99는 합성 Validation 정상 구간의 분포입니다. P99 초과만으로 이상을 판정하지 않습니다."
             )
 
             # ZIP의 경우 일별 최고점
@@ -755,7 +375,7 @@ def render_xgb_view():
                 section(
                     "DAILY",
                     "일별 최고 Anomaly Score",
-                    "월간 분석에서 어느 날짜에 상대적으로 높은 Score가 나타났는지 확인합니다.",
+                    "ZIP 분석에서 어느 날짜에 상대적으로 높은 Score가 나타났는지 확인합니다.",
                 )
 
                 daily_rows = []
@@ -786,6 +406,11 @@ def render_xgb_view():
                         errors="coerce",
                     )
 
+                    daily_df = (
+                        daily_df.sort_values("최대 Score")
+                        .drop_duplicates("날짜", keep="last")
+                        .sort_values("날짜")
+                    )
                     daily_fig = go.Figure()
 
                     daily_fig.add_trace(
@@ -801,18 +426,18 @@ def render_xgb_view():
                     )
 
                     daily_fig.add_hline(
-                        y=REFERENCE_P95,
+                        y=p95,
                         line_dash="dash",
                         line_color=T["yellow"],
                     )
 
                     daily_fig.add_hline(
-                        y=REFERENCE_P99,
+                        y=p99,
                         line_dash="dot",
                         line_color=T["red"],
                     )
-
-                    style_figure(
+                    daily_fig.add_hline(y=threshold, line_color=T["red"])
+                    style(
                         daily_fig,
                         height=350,
                     )
@@ -820,7 +445,7 @@ def render_xgb_view():
                     st.plotly_chart(
                         daily_fig,
                         width="stretch",
-                        config=PLOT_CONFIG,
+                        config=NOBAR,
                     )
 
                 st.dataframe(
@@ -833,7 +458,7 @@ def render_xgb_view():
                 )
 
         # =====================================================
-        # ② 확인이 필요한 시간대
+        # 구간 상세
         # =====================================================
 
         with tab2:
@@ -899,9 +524,9 @@ def render_xgb_view():
                 ).copy()
 
                 total_ai = len(detail_df)
-                p95_count = int((detail_df["anomaly_score"] >= REFERENCE_P95).sum())
-                p99_count = int((detail_df["anomaly_score"] >= REFERENCE_P99).sum())
-                score_09_count = int((detail_df["anomaly_score"] >= 0.9).sum())
+                p95_count = int((detail_df["anomaly_score"] >= p95).sum())
+                p99_count = int((detail_df["anomaly_score"] >= p99).sum())
+                positive_count = int((detail_df["anomaly_score"] >= threshold).sum())
 
                 kpi_row(
                     [
@@ -917,15 +542,15 @@ def render_xgb_view():
                             "sub": "상위 5% 참고선 이상",
                         },
                         {
-                            "label": "우선 확인 구간",
+                            "label": "P99 이상 구간",
                             "value": f"{p99_count:,}개",
-                            "dot": T["red"],
+                            "dot": T["warn"],
                             "sub": "상위 1% 참고선 이상",
                         },
                         {
-                            "label": "점수 0.9 이상",
-                            "value": f"{score_09_count:,}개",
-                            "sub": "매우 높은 모델 유사도",
+                            "label": f"점수 {threshold:g} 이상",
+                            "value": f"{positive_count:,}개",
+                            "sub": "우선 확인 · 합성 이상 판정",
                         },
                         {
                             "label": "사용 공구 / AI 분석 가능",
@@ -940,7 +565,7 @@ def render_xgb_view():
                     <div class="panel">
                     <div class="panel-title">화면을 이렇게 보면 됩니다</div>
                     <div class="panel-text">
-                    <b>우선 확인</b>은 실제 5월 로그에서 상대적으로 매우 드문 높은 점수 구간입니다.
+                    <b>우선 확인</b>은 Validation에서 선정한 이상 기준 이상입니다.
                     먼저 해당 시각에 공구 교체·공정 전환·절삭 종료가 있었는지 확인하고,
                     그런 정상 변화가 아니라면 평소 대비 부하·RPM 흔들림·RPM 오차를 살펴보세요.
                     </div>
@@ -986,8 +611,8 @@ def render_xgb_view():
                     selected_state = st.selectbox(
                         "AI 분석 상태",
                         options=[
-                            "우선 확인 (상위 1% 참고선 이상)",
-                            "관찰 포함 (상위 5% 참고선 이상)",
+                            f"이상 판정 ({threshold:g} 이상)",
+                            "관찰 포함 · P95 이상 또는 이상 판정",
                             "전체 분석 구간",
                         ],
                     )
@@ -1004,7 +629,7 @@ def render_xgb_view():
                         st.warning(
                             f"Tool {selected_tool}은 실제 절삭 데이터에는 존재하지만 "
                             "학습용 정상 기준(Baseline)이 없어 XGBoost 상세 분석에서 제외되었습니다. "
-                            "공구 사용 현황은 ③ 가공 데이터 현황에서 확인할 수 있습니다."
+                            "공구 사용 현황은 가공 데이터 현황에서 확인할 수 있습니다."
                         )
                         filtered = filtered.iloc[0:0]
                     else:
@@ -1012,10 +637,12 @@ def render_xgb_view():
                             filtered["current_tool"].astype(int) == int(selected_tool)
                         ]
 
-                if selected_state.startswith("우선 확인"):
-                    filtered = filtered[filtered["anomaly_score"] >= REFERENCE_P99]
+                if selected_state.startswith("이상 판정"):
+                    filtered = filtered[filtered["anomaly_score"] >= threshold]
                 elif selected_state.startswith("관찰 포함"):
-                    filtered = filtered[filtered["anomaly_score"] >= REFERENCE_P95]
+                    filtered = filtered[
+                        filtered["anomaly_score"] >= min(p95, threshold)
+                    ]
 
                 filtered = filtered.sort_values(
                     "anomaly_score",
@@ -1055,7 +682,7 @@ def render_xgb_view():
                                 multiple_text
                             ),
                             "AI 분석 상태": display_source["anomaly_score"].map(
-                                status_label
+                                lambda score: status_label(score, policy)
                             ),
                         }
                     )
@@ -1092,8 +719,12 @@ def render_xgb_view():
 
                     row = filtered.loc[selected_index]
                     selected_score = safe_float(row["anomaly_score"])
-                    selected_status = status_label(selected_score)
-                    _, selected_color = score_level(selected_score)
+                    selected_status = status_label(selected_score, policy)
+                    selected_color = {
+                        "우선 확인": T["critical"],
+                        "관찰": T["warn"],
+                        "일반 범위": T["good"],
+                    }.get(selected_status, T["muted"])
 
                     kpi_row(
                         [
@@ -1146,7 +777,7 @@ def render_xgb_view():
                         )
                     else:
                         intro = (
-                            "<b>실제 로그 분포상 일반 범위에 가까운 구간입니다.</b> "
+                            "<b>합성 정상 기준에서 일반 범위에 가까운 구간입니다.</b> "
                             "파일 내부 비교를 위해 상세 값을 제공합니다."
                         )
 
@@ -1359,7 +990,7 @@ def render_xgb_view():
                             )
                         )
 
-                        style_figure(
+                        style(
                             fig,
                             height=340,
                             legend=False,
@@ -1373,7 +1004,7 @@ def render_xgb_view():
                         st.plotly_chart(
                             fig,
                             width="stretch",
-                            config=PLOT_CONFIG,
+                            config=NOBAR,
                         )
 
             # ZIP이면 날짜별 공정 흐름 선택
@@ -1457,7 +1088,7 @@ def render_xgb_view():
                         tickformat="%H:%M",
                     )
 
-                    style_figure(
+                    style(
                         fig,
                         height=max(
                             230,
@@ -1475,7 +1106,7 @@ def render_xgb_view():
                     st.plotly_chart(
                         fig,
                         width="stretch",
-                        config=PLOT_CONFIG,
+                        config=NOBAR,
                     )
 
                 with st.expander("절삭 구간 목록 보기"):
@@ -1549,122 +1180,6 @@ def render_xgb_view():
             section(
                 "METHOD",
                 "이 AI는 어떤 기준으로 분석하나요?",
-                "실제 고장 라벨 부족을 보완하기 위해 물리적으로 설명 가능한 가상 이상 시나리오를 만든 뒤 지도학습 모델을 비교했습니다.",
+                "합성 절삭 Window에 주입된 이상 표본이 하나라도 있으면 양성으로 학습했습니다.",
             )
-
-            st.markdown(
-                """
-                <div class="panel">
-                <div class="panel-title">학습 구성</div>
-                <div class="panel-text">
-                정상 절삭 데이터에 <b>LOAD 증가</b>, <b>RPM 불안정</b>,
-                <b>명령-실제 RPM 오차 증가</b>의 세 가지 가상 이상을 주입했습니다.
-                정상 Window는 0, 가상 이상 Window는 1로 라벨링했습니다.
-                </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            model_table = pd.DataFrame(
-                [
-                    {
-                        "모델": "Logistic Regression",
-                        "Validation Accuracy": 0.986486,
-                        "F1": 0.990291,
-                        "PR-AUC": 0.999838,
-                        "Log Loss": 0.053698,
-                        "Brier": 0.012469,
-                    },
-                    {
-                        "모델": "Random Forest",
-                        "Validation Accuracy": 1.0,
-                        "F1": 1.0,
-                        "PR-AUC": 1.0,
-                        "Log Loss": 0.006400,
-                        "Brier": 0.000513,
-                    },
-                    {
-                        "모델": "XGBoost",
-                        "Validation Accuracy": 1.0,
-                        "F1": 1.0,
-                        "PR-AUC": 1.0,
-                        "Log Loss": 0.002670,
-                        "Brier": 0.000066,
-                    },
-                ]
-            )
-
-            st.dataframe(
-                model_table,
-                width="stretch",
-                hide_index=True,
-            )
-
-            kpi_row(
-                [
-                    {
-                        "label": "최종 모델",
-                        "value": "XGBoost",
-                        "sub": "RF와 주요 지표 동률, Log Loss/Brier 우수",
-                    },
-                    {
-                        "label": "Test Accuracy",
-                        "value": "99.64%",
-                        "sub": "가상 이상 시나리오 기반 Test",
-                    },
-                    {
-                        "label": "Test F1",
-                        "value": "99.74%",
-                        "sub": "실제 고장 정확도가 아님",
-                    },
-                    {
-                        "label": "입력 Feature",
-                        "value": "14개",
-                        "sub": "1분 Window 정형 Feature",
-                    },
-                ]
-            )
-
-            st.markdown(
-                """
-                <div class="warning-panel">
-                <div class="panel-title">해석 시 주의</div>
-                <div class="panel-text">
-                XGBoost의 높은 Test 성능은 <b>가상 이상 시나리오를 구분한 결과</b>입니다.
-                실제 현장 고장을 99.64% 맞힌다는 의미가 아닙니다.
-                실제 31일 로그 검증에서는 공구 교체·공정 전환 직전에도 높은 Score가
-                나타날 수 있음을 확인했습니다.
-                </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            st.markdown(
-                """
-                <div class="good-panel">
-                <div class="panel-title">비지도학습과의 비교 계획</div>
-                <div class="panel-text">
-                실제 고장 라벨이 부족한 데이터 특성을 고려해 비지도 이상 탐지 방식도 별도로 구현합니다.
-                지도학습은 “정의한 가상 이상과 얼마나 비슷한가”, 비지도학습은
-                “평소 정상 분포에서 얼마나 벗어났는가”를 본다는 차이가 있습니다.
-                두 결과를 실제 기업 로그에서 비교한 뒤 현장 적용에 더 적합한 방식을 제안할 예정입니다.
-                </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-        st.markdown(
-            """
-            <div class="small-note" style="margin-top:28px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)">
-            본 화면은 설비 상태 판단을 보조하기 위한 지도학습 기반 PoC입니다.
-            실제 고장 여부와 정비 시점은 공정 정보, 정비 이력, 현장 점검 결과와 함께 판단해야 합니다.
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    elif uploaded_file is not None:
-        st.info("파일을 선택했습니다. '분석 시작' 버튼을 눌러주세요.")
+            render_model_results("XGBoost")

@@ -9,7 +9,7 @@
 
 |경로|조치|확인 근거|
 |---|---|---|
-|PROJECT_STATUS.md|검토|경로 및 본문 검토 필요|
+|docs/reports/PROJECT_STATUS.md|검토|경로 및 본문 검토 필요|
 |README.md|검토|경로 및 본문 검토 필요|
 |api/main.py|검토|코드 상수·경로·예시|
 |archive/benchmark_outputs/bench_A_원본.csv|보존|통계·시계열·실험값 (헤더 13열)|

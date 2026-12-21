@@ -17,6 +17,7 @@ def extract_cutting_segments(clean_df):
     2. 이전 절삭 행과 시간 차이 > 15초
     3. 중간에 비절삭 행 존재
     4. 날짜 변경
+    5. 설비 변경
     """
 
     df = clean_df.copy()
@@ -27,7 +28,8 @@ def extract_cutting_segments(clean_df):
         errors="raise",
     )
 
-    df = df.sort_values("timestamp").reset_index(drop=True)
+    # 비절삭 행을 제거하기 전에 설비별 순서를 확정해야 index_break가 유효하다.
+    df = df.sort_values(["machine", "timestamp"]).reset_index(drop=True)
 
     # 실제 절삭 조건
     df["is_cutting"] = (
@@ -43,6 +45,8 @@ def extract_cutting_segments(clean_df):
 
     gap_seconds = cutting_df["timestamp"].diff().dt.total_seconds()
 
+    machine_change = cutting_df["machine"].ne(cutting_df["machine"].shift())
+
     tool_change = cutting_df["current_tool"].ne(cutting_df["current_tool"].shift())
 
     date_change = cutting_df["date"].ne(cutting_df["date"].shift())
@@ -53,12 +57,14 @@ def extract_cutting_segments(clean_df):
 
     new_segment = (
         gap_seconds.isna()
+        | machine_change
         | gap_seconds.gt(INTERVAL_THRESHOLD_SECONDS)
         | tool_change
         | date_change
         | index_break
     )
 
+    # Window와 Feature는 설비명 없이 이 ID로 묶으므로 전체 입력에서 유일해야 한다.
     cutting_df["source_segment_id"] = new_segment.cumsum()
 
     return cutting_df

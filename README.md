@@ -1,180 +1,466 @@
-# MCT 예지보전 AI 프로젝트
+# MCT 설비 이상 탐지 및 예지보전 AI
 
-MCT 설비 로그를 분석하여 이상 징후를 탐지하는 예지보전 PoC 프로젝트입니다.
+**운전 조건별 정상 기준과 학습 기반 이상 패턴 분석을 결합한 제조 설비 진단 PoC**
 
-비지도학습 **M2\***와 지도학습 **XGBoost**를 함께 구현했으며,  
-사용자는 Streamlit 대시보드에서 `.log` 또는 `.zip` 파일을 업로드하여 분석할 수 있습니다.
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?logo=streamlit&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-139%20passed-218739)
+![Core coverage](https://img.shields.io/badge/Core%20HTTP%20coverage-80.45%25-218739)
+
+MCT(Machining Center, 머시닝센터)의 운전 로그를 분석하여 정상 운전 기준에서 벗어나는 부하 변화와 이상 패턴을 탐지하고, 설비별 분석 결과를 시각화하는 프로젝트입니다. 기존 일경험 프로젝트를 바탕으로 독립 합성 데이터 생성, 모델 검증, 서비스 리팩토링 및 소프트웨어 품질 개선을 진행했습니다.
+
+| AI 검증 | 소프트웨어 품질 | 서비스 구현 |
+| :---: | :---: | :---: |
+| **8개 후보 모델 비교** | **139/139 테스트 통과** | **2가지 분석 모드** |
+| **2,016개 학습·검증·평가 Window** | **제품 결함 22건 수정** | **LOG·ZIP 분석 및 PDF** |
+| **6종 이상 시나리오** | **핵심 HTTP 종합 커버리지 80.45%** | **설비별 시계열·알람 분석** |
+
+> 모든 모델 성능 지표는 독립 합성 데이터 기반의 실험 결과입니다. 실제 설비의 고장 확률이나 잔여수명(RUL)을 예측하거나 산업 현장 적용 성능을 보증하지 않습니다. QA 수치는 2026-12-21 개선 단계의 기록이며, 커버리지의 범위는 QA 검증 절에 명시합니다.
+
+[프로젝트 배경](#1-프로젝트-배경-및-목적) · [서비스 화면](#2-서비스-소개) · [아키텍처](#3-시스템-아키텍처) · [데이터 설계](#4-합성-데이터-및-평가-설계) · [모델 검증](#5-ai-모델-비교-및-선택) · [QA](#6-소프트웨어-품질-검증-qa) · [실행](#8-실행-방법)
 
 ---
 
-## 1. 최종 서비스 구조
+## 1. 프로젝트 배경 및 목적
 
-```text
-사용자
-  ↓
-Streamlit
-  ↓
-FastAPI
-  ├─ /predict/m2  → M2*
-  └─ /predict     → XGBoost
-        ↓
-      분석 결과
-        ↓
-     Streamlit
+### 1.1 개발 배경
+
+가공 설비의 부하와 회전수는 공구, 절삭 조건, 가속·감속 상태에 따라 변화합니다. 운전 조건을 고려하지 않고 하나의 고정 임계값만 적용하면 정상적인 부하 변화가 이상으로 판정되거나, 특정 조건에서 발생하는 작은 이상 징후를 놓칠 수 있습니다.
+
+또한 실제 고장 라벨을 충분히 확보하지 못한 상황에서는 지도학습 모델의 성능을 객관적으로 평가하기 어렵습니다. 정상 상태를 기준으로 이탈을 탐지하는 방법과 정의된 이상 패턴을 학습하는 방법을 비교하고, 어느 조건에서 각 방법이 유효한지 검증할 필요가 있었습니다.
+
+### 1.2 해결하고자 한 문제
+
+| 문제 | 접근 방법 |
+| --- | --- |
+| 공구·운전 상태에 따라 달라지는 정상 부하 | 공구와 RPM 대역별 정상 기준 및 연속 운전 구간 분석 |
+| 고장 정답 라벨 부족 및 데이터 공개 제한 | 기존 로그 형식을 따르는 독립 합성 데이터와 주입 구간 정답 생성 |
+| 모델이 지원하지 않는 조건의 오판 | 미등록·분석 제외 상태를 정상·이상과 분리 |
+| 높은 모델 성능 수치의 신뢰성 | 세션 단위 데이터 분리, 동일 평가 조건, 독립 강건성 평가 |
+| 결함이 수정되어도 다시 발생할 수 있는 문제 | pytest 기반 회귀 테스트 및 CI 커버리지 검사 |
+
+본 프로젝트의 범위는 **업로드한 과거 운전 기록에서 이상 징후를 탐지하고 진단 결과를 제공하는 예지보전 PoC**입니다. 실시간 설비 제어 및 고장 시점 예측은 범위에 포함하지 않습니다.
+
+---
+
+## 2. 서비스 소개
+
+### 2.1 분석 개요
+
+![설비 상태 분석 개요](docs/reports/screenshots/phase-09/overview.png)
+
+두 분석 방식의 역할과 모델 준비 상태를 확인하고 합성 예시 또는 직접 업로드한 자료를 분석할 수 있습니다. 모든 차트는 저장된 합성 실험 결과 또는 실제 API 분석 응답을 사용합니다.
+
+### 2.2 M2* — 운전 기준 이탈 분석
+
+![M2 운전 분석 화면](docs/reports/screenshots/phase-09/m2.png)
+
+- 공구·RPM 대역별 정상 기준에 따른 스핀들 부하 이탈 탐지
+- 정상·이상·미등록·분석 제외 상태 구분 및 설비별 필터링
+- 연속 이상 측정을 알람 에피소드로 집계하고 이벤트 유형별 상세 정보 제공
+- 기록된 로그 시각을 따라 분석 결과를 확인하는 리플레이
+
+### 2.3 XGBoost — 이상 패턴 분석
+
+![XGBoost 패턴 분석 화면](docs/reports/screenshots/phase-09/xgboost.png)
+
+- 1분 절삭 구간의 RPM·부하·RPM 오차 및 공구별 정상 기준 대비 특징 분석
+- 정상 검증 자료의 P95·P99 참고선과 분류 임계값을 명확하게 구분
+- 이상 점수 시계열, 기여 변수, 공구별 분석 가능 범위 및 PDF 다운로드
+
+### 2.4 모델 비교 및 강건성 평가
+
+| 후보 모델 비교 | 약한 이상 신호 평가 |
+| --- | --- |
+| ![Validation 모델 후보 성능](docs/reports/screenshots/phase-09/comparison.png) | ![Stress Test 결과](docs/reports/screenshots/phase-09/stress.png) |
+
+Validation, Test, Stress Test를 별도로 표시하며 Precision, Recall, F1-score와 분석 가능 범위를 함께 비교합니다.
+
+---
+
+## 3. 시스템 아키텍처
+
+```mermaid
+flowchart TD
+    U["사용자 · Streamlit 대시보드"] --> A["FastAPI"]
+    A --> H["/health · 모델 상태"]
+    A --> P["LOG 입력 검증 · M2는 ZIP도 지원"]
+    P --> C["공통 파싱 · 정제"]
+    C --> M["/predict/m2 · 연속 운전 구간"]
+    C --> X["/predict · XGBoost 1분 Window"]
+    M --> MS["정상 기준 · 지속성 · EWMA"]
+    X --> XS["14개 Feature · 이상 점수"]
+    MS --> R["분석 결과 · 응답 변환"]
+    XS --> R
+    R --> V["시계열 · 설비별 결과 · XGBoost PDF"]
+    G["독립 합성 데이터 생성"] --> T["학습 · 검증 · 평가"]
+    T --> B["합성 모델 · 정상 기준 · 임계값"]
+    B -.-> M
+    B -.-> X
+    T --> E["8개 후보 성능 · 강건성 결과"]
+    E --> U
+    classDef input fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef model fill:#ccfbf1,stroke:#0f766e,color:#134e4a
+    classDef result fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    class G,U,A input
+    class M,X,MS,XS,B model
+    class R,V,E result
 ```
 
-- **Streamlit**: 사용자 화면, 로그 업로드, 결과 시각화
-- **FastAPI**: 분석 요청 처리
-- **M2\***: 정상 운전조건에서 벗어나는 지속적인 변화 탐지
-- **XGBoost**: 학습한 가상 이상 패턴과 유사한 1분 절삭 Window 분석
-- **모델 비교**: 실제 로그 반응과 동일 합성 이상 실험 결과 비교
+### 3.1 설계 원칙
 
-> 실제 설비 고장 정답 라벨이 부족하므로 XGBoost의 Anomaly Score를 실제 고장 확률로 해석하지 않습니다.
+- **공통 데이터 처리:** 입력 형식과 전처리 정책을 따로 구현하지 않도록 공통 파서·정제 로직을 사용합니다.
+- **분석 로직 분리:** 측정 단위로 정상 기준 이탈을 보는 M2*와 1분 Window 단위 분류를 수행하는 XGBoost의 파이프라인을 분리합니다.
+- **학습과 추론의 일관성:** 저장된 모델·Feature 순서·정상 기준·임계값을 함께 사용합니다.
+- **실패 상태 명시:** 입력 형식 오류, 모델 준비 실패, 미지원 운전 조건을 정상적인 탐지 결과와 구분합니다.
+
+### 3.2 핵심 분석 알고리즘
+
+| 구분 | M2* | XGBoost |
+| --- | --- | --- |
+| 목적 | 정상 조건 대비 지속적인 부하 이탈 탐지 | 학습한 이상 패턴과 유사한 구간 분류 |
+| 분석 단위 | 5초 측정 및 연속 운전 구간 | 60초 절삭 Window |
+| 학습 자료 | Train의 정상 전용 세션 | Train의 정상·이상 Window |
+| 주요 처리 | 공구·RPM 대역별 Median/MAD, Z-score, 지속성, EWMA | RPM·부하·RPM 오차 통계 및 정상 기준 상대 특징 14개 |
+| 판정 기준 | 정상 학습 점수 99.9분위 기준, 6회 지속성 채널 또는 EWMA 채널 | Validation에서 고정한 이상 점수 기준 0.95 |
+| 별도 처리 | 미등록 조건, 비정상 RPM 등 제외 구간 | 지원하지 않는 공구·잘못된 Feature 등 분석 불가 구간 |
+
+M2*는 정상 조건의 중앙값과 강건한 산포 추정치 대비 부하 이탈을 표준화하고, 일시적인 변화와 누적 변화를 구분합니다. 보조 Isolation Forest 채널도 제공하지만 최종 알람은 지속성·EWMA 채널을 사용합니다. 분석 구간이 바뀌면 이전 설비나 운전 구간의 상태가 다음 구간에 영향을 주지 않도록 합니다.
+
+XGBoost의 점수는 합성 이상 패턴을 학습한 분류기의 출력입니다. P95(약 0.00335)와 P99(약 0.00440)는 정상 Validation 점수의 참고값으로, 고장 판정 기준이 아닙니다. 유효 점수 중 P95 이상이고 0.95 미만인 경우 관찰 대상으로 표시합니다.
 
 ---
 
-## 2. 실행 방법
+## 4. 합성 데이터 및 평가 설계
 
-Windows x64에서 CPython 3.12와 requirements.txt 조합을 확인했습니다. Linux도 3.12를 기준으로 하며 실행 검증은 남아 있습니다. 저장소 루트에서 새 환경을 만드세요. 같은 이름의 환경이 있으면 다른 이름을 사용하세요.
+### 4.1 데이터 생성
 
-**Windows PowerShell**
+공개용 학습과 검증에서는 기존 기업의 원본 LOG, 실측 수치 또는 학습 모델에 의존하지 않습니다. 기존 입력 형식과 필드 구조를 재현하되, 가상의 센서값과 독립적인 난수 Seed로 자료를 생성합니다.
 
-~~~powershell
+| 데이터 계약 | 생성 및 평가 방법 |
+| --- | --- |
+| CP949 기반 LOG, 13줄 측정 묶음 | 기존 파서와 호환되도록 유지 |
+| 5초 간격 측정, 정상 운전 주기 및 공구·RPM 조건 | 대기·가속·절삭·감속·정지 모사 |
+| 6종 이상 시나리오 | 과부하, RPM 불안정, RPM 오차, 점진 저하, 파손형 부하 소실, 순간 스파이크 |
+| 별도 QA 손상 자료 10종 | 결측, 중복, 순서 역전, 시간 단절, 복수 설비, 잘못된 센서값 등 |
+| 정답 라벨 및 Manifest | 이상 주입 위치와 설정을 기록하고 모델 판단과 독립적으로 생성 |
+
+### 4.2 학습 및 평가 데이터 분리
+
+| 분할 | 세션 | 측정 행 | 1분 Window | 정상 Window | 이상 Window |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Train | 112 | 16,464 | 1,008 | 816 | 192 |
+| Validation | 56 | 8,232 | 504 | 408 | 96 |
+| Test | 56 | 8,232 | 504 | 408 | 96 |
+| **합계** | **224** | **32,928** | **2,016** | **1,632** | **384** |
+
+기본 실험 Seed는 42이며 이상 주입 표본이 하나라도 포함된 Window를 양성으로 정의합니다. 이상 세션의 정상 구간은 정상 라벨을 유지합니다.
+
+```mermaid
+flowchart LR
+    G["독립 합성 로그"] --> TR["Train 112세션"]
+    G --> VA["Validation 56세션"]
+    G --> TE["Test 56세션"]
+    TR --> FIT["모델 · 정상 기준 학습"]
+    FIT --> SEL["모델 · 임계값 고정"]
+    VA --> SEL
+    SEL --> EV["독립 최종 평가"]
+    TE --> EV
+    ST["별도 Seed 137 · 약한 이상"] --> SR["강건성 평가"]
+    SEL --> SR
+```
+
+**데이터 누수 방지:** 세션 ID, 측정 시각, 원본 LOG 해시, 절삭 센서 시퀀스 해시의 분할 간 중복을 검사했습니다. 정답 라벨, 이상 시나리오명, 주입 강도, 파일명, Seed, 절대 시각을 입력 Feature에서 제외했으며 LOG와 동일 내용의 ZIP을 중복 학습하지 않았습니다. 비지도 모델의 정상 기준 학습에는 Train의 정상 전용 16세션만 사용했습니다. QA 손상 자료는 학습 데이터에 포함하지 않았습니다.
+
+관련 설계: [데이터 요구사항](docs/data-requirements.md) · [합성 데이터 생성](docs/synthetic-data.md) · [사전 실험 계획](docs/phase4.md)
+
+---
+
+## 5. AI 모델 비교 및 선택
+
+### 5.1 비교 실험 결과
+
+동일한 합성 평가군을 사용하여 비지도·통계 기반 모델 5종과 지도학습 모델 3종을 비교했습니다. 비지도 후보는 동일한 정상 학습 자료를 사용하고, 지도학습 후보는 동일한 14개 Feature로 학습했습니다.
+
+| 모델 | Validation F1 | Test F1 | Stress F1 |
+| --- | ---: | ---: | ---: |
+| SPC | 0.7329 | 0.7389 | 0.5891 |
+| Global Isolation Forest | 0.3520 | 0.4930 | 0.2385 |
+| Context Isolation Forest | 0.4085 | 0.5789 | 0.4127 |
+| PCA | **0.9735** | 0.9453 | 0.6619 |
+| **M2\*** | 0.8707 | 0.8767 | 0.5369 |
+| Logistic Regression | **1.0000** | **1.0000** | 0.8267 |
+| Random Forest | 1.0000 | 0.9948 | 0.3077 |
+| **XGBoost** | 1.0000 | **1.0000** | **0.8718** |
+
+공통 1분 Window 기준입니다. M2*의 Validation·Test 일반 F1은 해당 모델이 지원하는 Window에서 계산한 수치입니다. 모델별 지원 범위가 다른 점을 고려하여 전체 양성 탐지율과 공통 지원 집합도 별도로 평가했습니다.
+
+### 5.2 모델 선택 근거
+
+**검증 지표 기반 선정 결과와 서비스 구현 모델을 구분합니다.**
+
+- **실험 선정 모델:** Validation 기준 비지도 후보에서는 PCA가, 지도학습 후보에서는 F1·오탐률 등의 동률 상황에서 사전 설명 가능성 우선순위에 따라 Logistic Regression이 선정되었습니다.
+- **M2* 서비스 유지:** 정상 기준 대비 부하 이탈, 연속 이상, 알람 에피소드 등 운전 조건별 진단 근거를 제공하기 위한 분석 모드입니다. 전체 이상 유형에서 가장 높은 성능을 보인 모델이라는 의미는 아닙니다.
+- **XGBoost 서비스 유지:** 이상 패턴 점수와 Feature 기여도를 제공하기 위한 지도학습 분석 모드입니다. 별도 강건성 평가에서는 8개 후보 가운데 가장 높은 F1(0.8718)을 기록했습니다. 이 결과는 추가 근거이며 Stress 결과로 Validation 선정 모델이나 임계값을 변경하지 않았습니다.
+
+### 5.3 강건성 및 분석 가능 범위
+
+**지원 구간 Recall과 전체 양성 탐지율은 다릅니다.**
+
+| 기본 Test의 양성 96개 | M2* | XGBoost |
+| --- | ---: | ---: |
+| 실제 탐지 | 64 | 96 |
+| 지원되는 양성 중 미탐지 | 0 | 0 |
+| 지원하지 않는 양성 | 32 | 0 |
+| 지원 구간 Recall | 100% | 100% |
+| **전체 양성 탐지율** | **66.67%** | **100%** |
+
+M2*는 정상 회전 상태 중심으로 분석하므로 RPM 오차·불안정으로 분석 대상에서 벗어난 구간이 있습니다. 이를 정상으로 처리하지 않고 미지원 상태로 구분했습니다.
+
+강건성 실험에서는 모델과 임계값을 고정하고 Seed 137, 이상 강도 0.25, 주입 시점 변경 및 지속 시간 단축 조건을 적용했습니다.
+
+| 지도학습 후보 | Test F1 | Stress F1 | Stress 양성 탐지 (88개) |
+| --- | ---: | ---: | ---: |
+| Logistic Regression | 1.0000 | 0.8267 | 62 |
+| Random Forest | 0.9948 | 0.3077 | 16 |
+| XGBoost | 1.0000 | 0.8718 | 68 |
+
+XGBoost도 약한 이상 신호에서는 20개 양성 Window를 놓쳤습니다. 합성 이상 패턴이 쉽게 구분되는 기본 실험의 성능을 일반화하지 않고, 성능 저하와 적용 한계를 기록했습니다.
+
+[강건성 평가 설계](docs/phase4-stress.md) · [실험 재현 안내](docs/phase4-runbook.md)
+
+---
+
+## 6. 소프트웨어 품질 검증 (QA)
+
+### 6.1 테스트 전략
+
+AI 모델 지표만으로 서비스 전체의 품질을 판단할 수 없기 때문에, 입력 처리부터 계산 로직, API 응답 및 통합 흐름까지 **위험 기반 테스트**를 적용했습니다.
+
+| 우선 검증 영역 | 테스트 설계 | 확인하려는 위험 |
+| --- | --- | --- |
+| 로그 파싱·전처리 | 정상·비정상 동등 분할, 시간·설비 경계 | 센서값 오인식, 서로 다른 설비 데이터 혼합 |
+| M2* | 연속 상태 전이, 경계값, 시계열 격리 | 과거 구간의 이상값이 다음 구간에 영향을 주는 문제 |
+| XGBoost | 잘못된 Baseline·Feature·모델 출력 검증 | 잘못된 입력에 대한 허위 정상·이상 판정 |
+| API·알람 집계 | 비정상 업로드, 응답 코드, 설비·공구·이벤트 분리 | 입력 오류의 서버 장애 처리, 알람 오집계 |
+| 서비스 통합 | 실제 합성 모델과 LOG·ZIP을 사용한 요청 | 모델 준비 상태·전처리·추론·응답 계약의 불일치 |
+| UI·보고서 | Chrome 및 AppTest 기반 동작 확인 | 결과 해석 오류, 오류 상태 미표시, 기능 회귀 |
+
+### 6.2 결함 발견 및 개선 과정
+
+```mermaid
+flowchart LR
+    A["요구사항·위험 분석"] --> B["테스트 케이스 설계"]
+    B --> C["실패 재현"]
+    C --> D["실제값·기대값 비교"]
+    D --> E["제품 코드 결함 수정"]
+    E --> F["동일 테스트 재실행"]
+    F --> G["전체 회귀 테스트·기록"]
+```
+
+기존 테스트를 삭제하거나 기대값을 완화하여 통과시키는 대신, 실패 사례의 제품 코드 원인을 수정하고 같은 테스트를 다시 실행했습니다.
+
+| 대표 결함 | 재현 결과 및 원인 | 수정 및 회귀 확인 |
+| --- | --- | --- |
+| MCT-BUG-001 · 알람 결측치 | NaN을 알람으로 오인식 | 결측치를 명시적으로 처리하고 오탐 방지 |
+| MCT-BUG-006 · 연속 이상 판정 | 서로 다른 운전 구간의 감지 횟수가 합산됨 | 연속 구간을 분리한 뒤 지속성 재계산 |
+| MCT-BUG-011 · 공구 번호 | 소수 공구 번호가 정수로 절삭되어 허용됨 | 원본 값의 정수성 검증 후 잘못된 입력 거부 |
+| MCT-BUG-016 · 손상/LOG 없는 ZIP | 클라이언트 입력 오류인데 HTTP 500 반환 | 업로드 입력 예외 분리 → HTTP 400 |
+| MCT-BUG-020 · 사건 지속 시간 | 수집 주기가 다른 설비에 공통 간격 적용 → 18초·28초 | 설비별 간격 사용 → 기대값 15초·30초 |
+
+결함 수정은 총 22건이며, 하나의 결함에 여러 파라미터화 테스트가 대응할 수 있습니다.
+
+| 결함 범위 | 제품 결함 | 수정 전 | 수정 후 |
+| --- | ---: | ---: | ---: |
+| 공통 파싱·전처리 (001–004) | 4 | 48 PASS / 4 FAIL | 52 PASS |
+| M2* 분석 (005–008) | 4 | 73 PASS / 12 FAIL | 85 PASS |
+| XGBoost 분석 (009–014) | 6 | 92 PASS / 10 FAIL | 102 PASS |
+| API·M2* 집계 (015–022) | 8 | 121 PASS / 12 FAIL | 133 PASS |
+| 실제 모델 통합 테스트 추가 | — | — | **139 PASS** |
+
+각 행은 해당 단계에서 수집한 전체 테스트의 수정 전후 실행 기록입니다. 서로 다른 단계의 실패 수를 합산해 결함 수로 계산하지 않았습니다.
+
+### 6.3 최종 자동화 테스트 및 커버리지
+
+| 최종 확인 항목 | 결과 |
+| --- | ---: |
+| pytest 수집 케이스 | 139 |
+| 통과 / 실패 | **139 / 0** |
+| 제품 결함 수정 및 회귀 확인 | **22건** |
+| Windows UI 개선 후 회귀 실행 | 139 passed, 1 warning (20.85초) |
+| Linux Ubuntu 24.04 WSL의 깨끗한 환경 실행 | 139 passed, 1 warning (7.36초, UI 개선 이전 Phase 8) |
+
+| 측정 범위 (Phase 9) | 구문 커버리지 | 분기 커버리지 | 종합 |
+| --- | ---: | ---: | ---: |
+| **핵심 HTTP 서비스 15개 모듈** | 84.76% | 66.23% | **80.45%** |
+| 전체 백엔드 28개 모듈 | 50.31% | 42.51% | 48.43% |
+
+**핵심 HTTP 서비스 종합 커버리지: 80.45% / CI 기준 80% 충족 (기준 대비 +0.45%p)**
+
+초기 리포트는 관측된 18개 파일만 측정하여 종합 82.59%를 기록했습니다. 네임스페이스 패키지의 미실행 파일 10개까지 포함하도록 커버리지 설정을 보완하자 Phase 8 전체 백엔드 종합은 48.58%로 집계됐습니다. Phase 9에는 PDF 표시 코드 추가로 전체 분모가 증가했습니다.
+
+> 전체 백엔드는 학습·시뮬레이션·배치 검증·보고서 등까지 포함합니다. 핵심 HTTP 범위는 API와 추론에 사용되는 15개 모듈이며, UI는 전체 백엔드 커버리지에 포함되지 않습니다. 종합 커버리지는 실행된 구문과 분기를 합산한 비율로, 분기 단독 80% 달성 또는 전체 기능 검증 완료를 뜻하지 않습니다.
+
+### 6.4 지속적 품질 관리 — GitHub Actions
+
+```mermaid
+flowchart TD
+    A["Push · Pull Request"] --> B["Ubuntu · Python 3.12"]
+    B --> C["독립 합성 모델 생성"]
+    C --> D["pytest · JUnit XML"]
+    D --> E["전체·핵심 커버리지"]
+    E --> F{"핵심 80% 이상 및 테스트 성공"}
+    F -->|Yes| G["CI 통과"]
+    F -->|No| H["CI 실패"]
+    E --> I["HTML · JSON · XML 증적"]
+```
+
+- 새 환경에서 학습 산출물을 재현한 후 테스트를 수행하도록 구성했습니다.
+- 테스트 실패 또는 핵심 커버리지 기준 미달을 실패 상태로 처리합니다.
+- 모델·원본 자료 대신 테스트 결과 XML과 커버리지 HTML·JSON을 CI 산출물로 지정했습니다.
+- **현재 확인 범위:** 로컬 Linux 및 Windows 검증. GitHub 호스팅 러너의 원격 이벤트 실행·Artifact 업로드는 별도 확인이 필요합니다.
+
+[CI 워크플로](.github/workflows/backend-qa.yml) · [Phase 8 CI·커버리지 보고서](docs/reports/phase-08-ci-coverage.md)
+
+### 6.5 UI 및 통합 검증
+
+실제 FastAPI와 Streamlit을 기동하여 정상·이상 LOG와 ZIP의 처리, CP949 디코딩 오류 안내, 미지원 공구, 모델 미준비 상태를 확인했습니다. Chrome 헤드리스 브라우저로 화면 전환·강건성 탭 및 410px 개요 화면을 점검했습니다. AppTest와 일회성 PDF 생성 확인은 139개 pytest 자동화 케이스와 별도 검증입니다.
+
+[서비스 통합 검증](docs/reports/phase-05-service-integration.md) · [API 및 집계 결함 보고서](docs/reports/phase-06-api-qa.md) · [UI 개선 및 검증](docs/reports/phase-09-ui-redesign.md)
+
+---
+
+## 7. 결과 및 한계
+
+### 7.1 프로젝트 성과
+
+- 기존 로그 분석 기능을 학습·추론·API·UI의 책임이 분리된 서비스로 개선했습니다.
+- 기업 원본 자료에 의존하지 않는 합성 데이터와 재현 가능한 비교 평가 환경을 구성했습니다.
+- 모델 정확도뿐 아니라 분석 가능 대상, 미탐지, 강건성 저하를 구분하여 기록했습니다.
+- 위험 기반 테스트를 확대하고 입력 검증, 시계열 격리, 모델 출력 및 사건 집계에서 발견된 제품 결함 22건을 수정했습니다.
+
+### 7.2 잔존 위험 및 후속 과제
+
+| 잔존 위험 | 후속 검증 |
+| --- | --- |
+| 합성 센서와 실제 설비의 분포 차이 | 사용 승인된 별도 현장 데이터 및 실제 고장 정답으로 독립 검증 |
+| 전체 학습·보조 모듈의 테스트 부족 | 학습 데이터 누수, 저장 모델 호환성, PDF·배치 코드의 자동화 테스트 확대 |
+| 핵심 분기 커버리지 66.23% | 실패·경계 분기 우선 추가 검증 |
+| 대용량·동시 업로드 및 잘못된 센서 입력 | 요청 크기, 메모리 사용량, 처리 시간, 복구 정책 검증 |
+| 플랫폼 및 UI 범위 제한 | 실제 모바일·다른 브라우저, PDF 인쇄 품질 및 오랜 리플레이 검증 |
+| Starlette TestClient 경고 1건 | 의존성 호환성 확인 및 향후 경고 제거 |
+
+**기여 및 진행 방식:** 기존 일경험 과제에서는 EDA, AI 및 백엔드 개발에 참여했습니다. 후속 포트폴리오 개선에서는 요구사항·위험 검토, 테스트 케이스 설계와 실행, 실패 결과 분석 및 개선 결과 검증을 진행했으며, Codex를 활용하여 제품 코드 리팩토링·결함 수정 및 문서화 작업을 수행했습니다. 자동화 도구 활용과 본인의 검증 활동을 구분합니다.
+
+---
+
+## 8. 실행 방법
+
+Python 3.12 기준입니다. 아래 명령은 저장소 루트에서 실행합니다.
+
+### 8.1 환경 구성
+
+Windows PowerShell:
+
+```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
-.\.venv\Scripts\python run_app.py
-~~~
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-qa.txt
+python -m pip check
+```
 
-**Linux**
-
-~~~bash
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python run_app.py
-~~~
-
-브라우저에서 http://127.0.0.1:8501 을 열고 Ctrl+C로 종료합니다. API와 UI를 따로 실행할 때는 환경을 활성화하고 두 터미널에서 각각 다음 명령을 사용합니다.
-
-~~~bash
-python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
-python -m streamlit run frontend/app.py --server.address 127.0.0.1
-~~~
-
-- 개발 도구와 노트북은 같은 환경에서 python -m pip install -r requirements-dev.txt 로 설치합니다. 보존된 LSTM 실험만 별도 PyTorch가 필요합니다.
-- 입력은 CP949 LOG입니다. ZIP 안의 LOG는 최대 100개, 압축 해제 합계 1,500,000,000바이트입니다. Streamlit 설정은 업로드당 1024MB입니다. API에 별도 요청 크기 제한을 두지 않았으므로 로컬에서 신뢰할 수 있는 자료만 사용하세요.
-- MCT_MODELS_DIR 기본값은 models/ 입니다. xgboost_model.json, feature_columns.json, train_normal_baseline.csv가 필요합니다.
-- MCT_DASHBOARD_DATA 기본값은 mct_poc_dashboard_common/dashboard/data/ 입니다. M2* 기본 화면은 scored.csv.gz, alarms.csv, novel.csv, events.csv, daily.csv, meta.json을 읽습니다. 벤치마크는 bench.csv를 사용합니다. MCT_M2_MODEL 기본값은 해당 데이터 폴더의 model_artifacts.joblib입니다. 신뢰하는 출처의 모델만 로드하세요.
-- 경로 변경 시 실행 전에 환경 변수에 절대 경로를 설정합니다. 비교 화면은 reports/model_comparison/의 CSV를 참조합니다. 한글 PDF에는 Windows 맑은 고딕 또는 Linux /usr/share/fonts/truetype/nanum/NanumGothic.ttf가 필요합니다.
-- 기존 서비스에는 연구 자료가 필요합니다. Phase 2 생성기는 기업 자료 없이 동작합니다. 합성 모델 재학습과 서비스 교체는 후속 범위입니다. **공개 승인 전** [검토 대장](docs/disclosure.md)을 확인하세요.
-
-### Phase 2 합성 LOG 생성
-
-Python 3.12 표준 라이브러리만 사용합니다. 프로젝트 루트에서 실행하세요.
+Linux:
 
 ```bash
-python scripts/generate_synthetic_data.py --seed 42 --cycles 2 1 1 --qa --output output/demo-v1
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-qa.txt
+python -m pip check
 ```
 
-Train, Validation, Test에 정상 및 이상 LOG와 ZIP을 생성합니다. 정답은 labels.csv, 설정과 세션 목록은 manifest.json에 저장합니다. QA 입력은 --qa를 지정할 때만 별도 폴더에 생성됩니다. 기존 경로를 덮어쓰지 않으므로 재실행 시 새 경로를 지정하세요.
+기존 가상환경을 사용할 경우 새로 생성할 필요가 없습니다. 이미 존재하는 실험 결과는 덮어쓰지 않도록 주의합니다.
 
-[생성 옵션과 검증 결과](docs/synthetic-data.md) · [로그 및 정답 데이터 계약](docs/data-requirements.md)
+### 8.2 모델 생성 및 서비스 실행
 
----
+```bash
+python scripts/train_synthetic_models.py --run phase4 --seed 42 --cycles 16 8 8
+python -m backend.training.stress --run phase4
+python run_app.py
+```
 
-## 3. 주요 기능
+- 대시보드: http://127.0.0.1:8501
+- API 상태: http://127.0.0.1:8000/health
+- 합성 예제: output/phase4/data/test/의 정상·이상 LOG 및 ZIP
+- 이미 완성된 output/phase4가 있다면 재학습을 생략하고 실행합니다. 새 학습은 결과가 없는 작업 공간 또는 별도 실험 이름을 사용합니다.
+- 한글 PDF에는 Windows 맑은 고딕 또는 Linux NanumGothic 글꼴이 필요합니다.
 
-### 비지도학습 M2*
+### 8.3 테스트 및 품질 리포트
 
-- `.log`, `.zip` 업로드
-- 공통 전처리
-- 저장된 정상 기준을 이용한 추론
-- 이상 알람 확인
-- 신규 운전조건 확인
-- 실시간 관제 형태의 로그 리플레이
-- 운영 리포트
-- 공구별 운전 분석
+```bash
+python -m pytest tests -v -p no:cacheprovider --junitxml=qa-results/pytest.xml --cov=backend --cov-branch --cov-config=.coveragerc --cov-report=term-missing --cov-report=json:qa-results/backend.json --cov-report=html:qa-results/backend-html
+python scripts/report_coverage.py
+```
 
-### 지도학습 XGBoost
-
-- `.log`, `.zip` 업로드
-- 1분 절삭 Window 생성
-- Anomaly Score 계산
-- 점수가 높은 시간대 확인
-- Feature Contribution 확인
-- 공구별 분석 가능 범위 확인
-- PDF 리포트
-
-### 모델 비교
-
-- 공통 전처리 기준 실제 로그 반응 비교
-- 동일 합성 이상 시나리오 비교
-- M2*와 XGBoost의 탐지 특성 비교
-
-실제 로그에는 고장 정답 라벨이 없으므로  
-**탐지 후보가 많다고 더 정확한 모델이라는 의미는 아닙니다.**
+리포트는 qa-results/backend-html/index.html과 qa-results/core-html/index.html에서 확인합니다. 테스트 실행 전에 합성 모델이 준비되어 있어야 합니다.
 
 ---
 
-## 4. 서비스 구성
+## 9. 기술 스택 및 프로젝트 구조
 
-- backend/config.py 에서 경로와 로컬 API 주소를 관리합니다.
-- backend/preprocessing/ 에서 파싱, 정제, 검증, 절삭 구간, Window 및 ZIP 목록 검사를 담당합니다.
-- backend/inference/ 아래 m2/와 xgboost/에서 모델별 추론을 담당합니다.
-- backend/api/는 HTTP 요청과 응답 수명, backend/services/는 응답 변환·요약·PDF를 담당합니다.
-- frontend/app.py 에서 화면을 선택하고 views/에서 표시하며 client.py에서 API에 요청합니다.
-- api/main.py, src/의 기존 진입점과 기존 대시보드 경로는 호환용으로 유지합니다. src/eda_mct.py 는 별도 분석 코드입니다.
-- [변경 및 실행 기록](docs/phase1.md) · [알고리즘 검토](docs/risks.md) · [QA 작업 공간](tests/README.md)
-
-## 5. 데이터 분석 및 실험 자료
-
-초기 EDA, 모델 개발 및 검증 과정은 최종 서비스 코드와 별도로 보존합니다.
-
-- `notebooks/` : EDA, Feature Engineering, 합성 이상 생성, 모델 학습 및 비교
-- `reports/eda/` : EDA 결과
-- `reports/model/` : 지도학습 모델 평가 결과
-- `reports/model_comparison/` : M2* / XGBoost 비교 결과
-- `reports/synthetic/` : 합성 이상 예시
-- `mct_poc_dashboard_common/dashboard/experiments/` : M2* 후보 모델 및 벤치마크 실험
-- `mct_poc_dashboard_common/dashboard/reports/` : M2* 실험 보고서
-
-`archive/`에는 현재 서비스 실행에는 사용하지 않는 구버전/백업 파일을 보관합니다.
-
----
-
-## 6. API
-
-FastAPI 기본 주소:
+| 영역 | 기술 | 사용 목적 |
+| --- | --- | --- |
+| 언어·데이터 | Python 3.12, NumPy, pandas | 로그 파싱과 시계열 특징 처리 |
+| 머신러닝 | scikit-learn, XGBoost, joblib | 모델 학습, 비교 검증, 저장·추론 |
+| Backend | FastAPI, Uvicorn | 상태 조회·분석 API |
+| Frontend | Streamlit, Plotly | 설비 분석 및 모델 비교 대시보드 |
+| Report | ReportLab | PDF 분석 보고서 |
+| QA | pytest, pytest-cov, coverage.py, httpx | 단위·API·통합·회귀 및 커버리지 검증 |
+| CI | GitHub Actions | 깨끗한 환경의 재현·품질 검사 |
 
 ```text
-http://127.0.0.1:8000
+MCT-Data-Preprocessing/
+├── backend/
+│   ├── api/                 # HTTP API
+│   ├── preprocessing/       # LOG·ZIP 파싱, 정제, Window
+│   ├── inference/
+│   │   ├── m2/              # 정상 기준 이탈 및 알람 분석
+│   │   └── xgboost/         # Feature 처리 및 이상 점수
+│   ├── simulation/          # 독립 합성 데이터 생성
+│   ├── training/            # 모델 비교·평가·재현 검증
+│   ├── services/            # 응답 변환·집계·PDF
+│   └── config.py
+├── frontend/               # Streamlit 앱 및 분석 화면
+├── scripts/                # 데이터 생성·학습·커버리지 보고
+├── tests/                  # 자동화 테스트
+├── docs/                   # 실험 설계·QA 검증 및 화면 캡처
+├── .github/workflows/      # CI
+├── run_app.py
+├── requirements.txt
+└── requirements-qa.txt
 ```
 
-주요 Endpoint:
-
-```text
-GET  /health
-POST /predict
-POST /predict/m2
-```
-
-- `/predict`는 LOG 하나를 받아 JSON으로 반환합니다. XGBoost ZIP은 클라이언트가 파일별 요청 후 합칩니다.
-- `/predict/m2`는 LOG 또는 ZIP을 받아 결과 ZIP으로 반환합니다. 두 POST 모두 multipart 필드명은 file입니다.
-- `/health`는 프로세스 응답만 확인합니다. 모델 ready 표시는 고정값입니다.
+위 트리는 현재 실행과 검증에 필요한 핵심 구조입니다. 기존 연구 보존 자료와 생성된 로컬 산출물은 생략했습니다.
 
 ---
 
-## 7. 모델 해석 주의사항
+## 10. 검증 자료
 
-현재 데이터에는 실제 고장 라벨이 충분하지 않습니다.
+| 문서 | 내용 |
+| --- | --- |
+| [Phase 1 리팩토링](docs/reports/phase-01-refactoring.md) | 구조 개선 및 초기 분석 |
+| [합성 데이터 설계](docs/synthetic-data.md) | 데이터 생성, 정답, 재현성 |
+| [모델 비교 계획](docs/phase4.md) | 학습·선정·평가 기준 |
+| [Phase 5 서비스 통합](docs/reports/phase-05-service-integration.md) | 실제 모델 및 API 연동 |
+| [Phase 6 API QA](docs/reports/phase-06-api-qa.md) | 결함 재현 및 회귀 검증 |
+| [Phase 8 CI 및 커버리지](docs/reports/phase-08-ci-coverage.md) | 범위 정의, 실행 및 기준 |
+| [Phase 9 UI 개선](docs/reports/phase-09-ui-redesign.md) | 화면, 분석 결과, 검증 기록 |
+| [요구사항](docs/qa/requirements.md) | 기능별 수용 기준과 검증 상태 |
+| [테스트 계획](docs/qa/test-plan.md) | 범위, 환경, 위험 및 완료 기준 |
+| [테스트 케이스](docs/qa/test-cases.md) | pytest 139개 입력·기대값·실행 결과 |
+| [요구사항 추적표](docs/qa/rtm.md) | 요구사항과 테스트·결함 연결 |
+| [결함 보고서](docs/qa/defect-report.md) | 결함 22건의 원인·조치·회귀 |
+| [테스트 요약](docs/qa/test-summary-report.md) | 최종 커버리지와 잔존 위험 |
+| [Phase 10 최종 검토](docs/reports/phase-10-final-review.md) | 재현 검증과 공개 전 확인 사항 |
 
-따라서 다음 표현은 사용하지 않습니다.
-
-- 실제 고장 확률
-- N시간 후 고장 예측
-- 실제 제품 불량 확률
-- 실제 현장 고장 Accuracy
-
-XGBoost의 출력은 **Anomaly Score(이상 패턴 점수)**로 해석하며,  
-M2*는 **정상 운전조건에서 벗어나는 정도와 지속성**을 중심으로 해석합니다.
-
-실제 고장 라벨이 확보되면 두 모델의 현장 성능을 다시 검증해야 합니다.
+공개 데모는 독립 합성 자료를 기반으로 합니다. 기존 연구 자료와 Git 이력의 공개 가능 여부는 별도의 권한·보안 검토 대상입니다.

@@ -1,15 +1,10 @@
 from __future__ import annotations
 
 import math
-import re
 from collections import defaultdict
 
 import pandas as pd
 
-# 실제 2026년 5월 31일 로그에서 얻은 Anomaly Score 참고 분포
-# 고장 임계값이 아님.
-REFERENCE_P95 = 0.018857
-REFERENCE_P99 = 0.136186
 FEATURE_NAME_MAP = {
     "rpm_mean": "RPM 평균",
     "rpm_std": "RPM 변동성",
@@ -52,26 +47,12 @@ def format_dt(value, with_date=True):
     return dt.strftime("%Y-%m-%d %H:%M:%S") if with_date else dt.strftime("%H:%M:%S")
 
 
-def extract_log_date(filename):
-    """
-    Data.log_20260531.log처럼 파일명에 YYYYMMDD가 있으면 날짜를 추출한다.
-    절삭 데이터가 0건인 날도 '업로드 데이터 기간'에는 포함하기 위함이다.
-    """
-    match = re.search(r"(20\d{6})", str(filename))
-
-    if not match:
-        return None
-
-    dt = pd.to_datetime(
-        match.group(1),
-        format="%Y%m%d",
+def measurement_dates(result):
+    dates = pd.to_datetime(
+        [result.get("upload_start_date"), result.get("upload_end_date")],
         errors="coerce",
-    )
-
-    if pd.isna(dt):
-        return None
-
-    return dt
+    ).dropna()
+    return [str(value.date()) for value in dates]
 
 
 def format_date_only(value):
@@ -115,28 +96,28 @@ def uploaded_period_text(result):
     return f"{format_date_only(start)} - {format_date_only(end)}"
 
 
-def score_level(score):
+def score_level(score, policy):
     if score is None:
         return "결과 없음", "#898781"
 
-    if score >= REFERENCE_P99:
+    if score >= policy["threshold"]:
         return "높은 이상 유사도", "#d03b3b"
 
-    if score >= REFERENCE_P95:
+    if score >= policy["p95"]:
         return "관찰 필요", "#fab219"
 
     return "낮은 이상 유사도", "#0ca30c"
 
 
-def status_label(score):
+def status_label(score, policy):
     """사용자 화면용 쉬운 AI 분석 상태."""
     score = safe_float(score)
 
     if score is None:
         return "분석 결과 없음"
-    if score >= REFERENCE_P99:
+    if score >= policy["threshold"]:
         return "우선 확인"
-    if score >= REFERENCE_P95:
+    if score >= policy["p95"]:
         return "관찰"
     return "일반 범위"
 
@@ -215,14 +196,9 @@ def normalize_single_result(result):
     result["file_count"] = 1
     result["filenames"] = [filename]
 
-    uploaded_date = extract_log_date(filename)
-
-    result["upload_start_date"] = (
-        str(uploaded_date.date()) if uploaded_date is not None else None
-    )
-    result["upload_end_date"] = (
-        str(uploaded_date.date()) if uploaded_date is not None else None
-    )
+    dates = measurement_dates(result)
+    result["upload_start_date"] = min(dates, default=None)
+    result["upload_end_date"] = max(dates, default=None)
     result["daily_results"] = [
         {
             "filename": filename,
@@ -284,6 +260,9 @@ def aggregate_zip_results(
     if not results:
         raise ValueError("집계할 분석 결과가 없습니다.")
 
+    policy = results[0]["score_policy"]
+    if any(item["score_policy"] != policy for item in results):
+        raise ValueError("ZIP 분석 중 모델 판정 기준이 변경되었습니다.")
     all_scores = []
     all_top_windows = []
     all_window_details = []
@@ -332,9 +311,7 @@ def aggregate_zip_results(
     for result in results:
         filename = result.get("filename", "-")
 
-        uploaded_date = extract_log_date(filename)
-        if uploaded_date is not None:
-            uploaded_dates.append(uploaded_date)
+        uploaded_dates.extend(measurement_dates(result))
 
         clean_rows = int(
             result.get(
@@ -577,6 +554,7 @@ def aggregate_zip_results(
 
     return {
         "analysis_mode": "zip",
+        "score_policy": policy,
         "filename": "ZIP 일괄 분석",
         "file_count": len(results),
         "filenames": [r.get("filename", "-") for r in results],
@@ -633,12 +611,8 @@ def aggregate_zip_results(
         ),
         "file_start": (str(min(valid_starts)) if valid_starts else None),
         "file_end": (str(max(valid_ends)) if valid_ends else None),
-        "upload_start_date": (
-            str(min(uploaded_dates).date()) if uploaded_dates else None
-        ),
-        "upload_end_date": (
-            str(max(uploaded_dates).date()) if uploaded_dates else None
-        ),
+        "upload_start_date": (str(min(uploaded_dates)) if uploaded_dates else None),
+        "upload_end_date": (str(max(uploaded_dates)) if uploaded_dates else None),
         "tool_summary": tool_summary,
         "cutting_segments": all_segments,
         "daily_results": daily_results,

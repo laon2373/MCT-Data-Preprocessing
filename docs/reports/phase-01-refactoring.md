@@ -40,7 +40,7 @@
 - frontend/client.py에서 multipart 요청, HTTP 오류 처리, M2 응답 복원과 XGBoost 파일별 요청을 처리한다. 기존 요청 시간 제한 1800초와 300초를 유지한다.
 - backend/services/m2_response.py는 결과 ZIP, m2_summary.py는 최장 RUN 계산, xgb_response.py는 API 상세 통계와 기여도, xgb_summary.py는 단일 결과 정규화·ZIP 합산·설명, pdf_report.py는 한글 글꼴과 PDF 생성을 담당한다.
 - requirements.txt는 실행에 사용한 직접 의존성을 고정했다. requirements-dev.txt는 노트북·시각화·정적 검사 도구를 추가한다. 전체 전이 의존성 잠금 파일은 아니다.
-- docs/phase1.md는 이 기록, [risks.md](risks.md)는 재현 조건과 개선안, [disclosure.md](disclosure.md)는 공개 전 검토 목록이다. tests/README.md만 QA 작업 공간에 추가했다.
+- docs/reports/phase-01-refactoring.md는 이 기록, [risks.md](../risks.md)는 재현 조건과 개선안, [disclosure.md](../disclosure.md)는 공개 전 검토 목록이다. tests/README.md만 QA 작업 공간에 추가했다.
 
 ## 동작 차이와 보존 범위
 

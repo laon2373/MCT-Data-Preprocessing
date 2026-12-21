@@ -1,9 +1,14 @@
 import csv
+import logging
 import re
 from io import StringIO
 from pathlib import Path
 
 import pandas as pd
+
+from backend.preprocessing.errors import UploadInputError
+
+logger = logging.getLogger(__name__)
 
 # 프로젝트 폴더 경로
 PROJECT_DIR = Path(__file__).resolve().parents[2]
@@ -93,10 +98,11 @@ def parse_status(value):
 
 
 def parse_log_file(log_file, writer):
-    """로그 파일 하나를 읽어 측정 묶음별 CSV 행으로 변환합니다."""
+    """측정 묶음을 CSV로 변환한다. skipped_lines는 문법 불일치 줄만 집계한다."""
     current_record = {}
     written_rows = 0
     skipped_lines = 0
+    rejected = machine_mismatches = timestamp_mismatches = 0
 
     # 대용량 파일이니 한 줄씩 읽어 메모리 사용량 줄임.
     # 원본 로그는 Windows 한글 인코딩(CP949)으로 저장되어 있으므로 인코딩 지정.
@@ -126,6 +132,16 @@ def parse_log_file(log_file, writer):
                 # 파일 시작 부분이 측정 묶음 중간이면 다음 FEED_RATE까지 건너뜀.
                 continue
 
+            wrong_machine = machine != current_record["machine"]
+            wrong_time = timestamp != current_record["timestamp"]
+            if wrong_machine or wrong_time:
+                # 첫 불일치에서 묶음 전체를 폐기하고 다음 FEED_RATE에서 재개한다.
+                rejected += 1
+                machine_mismatches += int(wrong_machine)
+                timestamp_mismatches += int(wrong_time)
+                current_record = {}
+                continue
+
             if key in KEY_MAPPING:
                 column_name = KEY_MAPPING[key]
                 current_record[column_name] = clean_numeric_value(value)
@@ -138,6 +154,14 @@ def parse_log_file(log_file, writer):
                 written_rows += 1
                 current_record = {}
 
+    if rejected:
+        logger.warning(
+            "%s: rejected_records=%d machine_mismatch=%d timestamp_mismatch=%d",
+            log_file.name,
+            rejected,
+            machine_mismatches,
+            timestamp_mismatches,
+        )
     return written_rows, skipped_lines
 
 
@@ -204,14 +228,15 @@ def parse_raw_log(log_path):
 
     writer.writeheader()
 
-    written_rows, skipped_lines = parse_log_file(
-        log_path,
-        writer,
-    )
+    try:
+        written_rows, skipped_lines = parse_log_file(log_path, writer)
+    except UnicodeDecodeError as exc:
+        raise UploadInputError("LOG 파일의 CP949 인코딩을 확인하세요.") from exc
 
     buffer.seek(0)
 
-    df = pd.read_csv(buffer)
+    # 숫자 모양의 설비명도 식별자로 유지한다 (예: 01과 1).
+    df = pd.read_csv(buffer, converters={"machine": str})
 
     return df, written_rows, skipped_lines
 

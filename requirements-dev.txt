@@ -1,4 +1,4 @@
--r requirements.txt
+-r requirements-qa.txt
 ruff==0.17.8
 jupyterlab>=4,<5
 matplotlib>=3.9,<4

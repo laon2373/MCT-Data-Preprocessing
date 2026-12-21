@@ -1,6 +1,4 @@
-import datetime as dt
 import hashlib
-import json
 import time
 
 import pandas as pd
@@ -9,136 +7,51 @@ import requests
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from backend.config import DATA_DIR
+from backend.config import ARTIFACT_PATH, DEMO, GUIDE
+from backend.inference.m2.tables import make_daily_table
 from backend.services.m2_summary import longest_run_summary
 from frontend.client import api_predict_m2
-from frontend.theme import T, FONT, NOBAR
+from frontend.theme import NOBAR, STATES, T, kpi_row, style
+from frontend.views.comparison_view import render_model_results
 
 
-def kpi_row(items):
-    """스탯 타일 한 줄. item: label, value, unit?, sub?, dot?(상태색), small?(긴 텍스트값용 축소 폰트)"""
-    tiles = []
-    for it in items:
-        dot = (
-            f'<span class="dot" style="background:{it["dot"]}"></span>'
-            if it.get("dot")
-            else ""
-        )
-        unit = f'<span class="kpi-unit">{it["unit"]}</span>' if it.get("unit") else ""
-        sub = f'<div class="kpi-sub">{it["sub"]}</div>' if it.get("sub") else ""
-        fs = ' style="font-size:1.22rem"' if it.get("small") else ""
-        tiles.append(
-            f'<div class="kpi"><div class="kpi-label">{it["label"]}</div>'
-            f'<div class="kpi-value"{fs}>{dot}{it["value"]}{unit}</div>{sub}</div>'
-        )
-    st.markdown(f'<div class="kpi-row">{"".join(tiles)}</div>', unsafe_allow_html=True)
-
-
-def style(fig, h, legend=True, top=48):
-    """공통 차트 스타일 — 투명 배경, 헤어라인 그리드, 우상단 가로 범례."""
-    fig.update_layout(
-        height=h,
-        margin=dict(l=8, r=12, t=top, b=8),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family=FONT, size=12.5, color=T["ink2"]),
-        hovermode="x unified",
-        hoverlabel=dict(
-            bgcolor=T["surface"],
-            bordercolor="rgba(255,255,255,.15)",
-            font=dict(family=FONT, size=12, color=T["ink"]),
-        ),
-        showlegend=legend,
-        legend=dict(
-            orientation="h",
-            x=1,
-            xanchor="right",
-            y=1.0,
-            yanchor="bottom",
-            bgcolor="rgba(0,0,0,0)",
-            font=dict(size=11.5, color=T["ink2"]),
-            itemwidth=30,
-        ),
-    )
-    fig.update_xaxes(
-        gridcolor=T["grid"],
-        linecolor=T["axis"],
-        zeroline=False,
-        tickfont=dict(size=11, color=T["muted"]),
-    )
-    fig.update_yaxes(
-        gridcolor=T["grid"],
-        linecolor=T["axis"],
-        zeroline=False,
-        tickfont=dict(size=11, color=T["muted"]),
-    )
-    # 서브플롯 제목(가운데 정렬로 생성됨) → 좌측 정렬 소제목
-    for a in fig.layout.annotations:
-        if a.xref == "paper" and a.x == 0.5 and a.xanchor == "center":
-            a.update(
-                x=0, xanchor="left", font=dict(size=13, color=T["ink"], family=FONT)
-            )
-    return fig
-
-
-@st.cache_data(show_spinner="데이터 불러오는 중…")
-def load():
-    df = pd.read_csv(DATA_DIR / "scored.csv.gz", parse_dates=["ts"])
-    alarms = pd.read_csv(DATA_DIR / "alarms.csv", parse_dates=["시작", "종료"])
-    novel = pd.read_csv(DATA_DIR / "novel.csv", parse_dates=["시작", "종료"])
-    events = pd.read_csv(DATA_DIR / "events.csv", parse_dates=["시각"])
-    daily = pd.read_csv(DATA_DIR / "daily.csv", parse_dates=["date"])
-    meta = json.loads((DATA_DIR / "meta.json").read_text(encoding="utf-8"))
-    return df, alarms, novel, events, daily, meta
+@st.cache_data(show_spinner="합성 Test ZIP 분석 중…", ttl=300)
+def load_demo(path, data_version, model_version):
+    return api_predict_m2(path.name, path.read_bytes())
 
 
 WD = "월화수목금토일"
 
 
 def render_m2_view():
-    (
-        default_df,
-        default_alarms,
-        default_novel,
-        default_events,
-        default_daily,
-        default_meta,
-    ) = load()
 
     # ── M2* 업로드 분석 ──────────────────────────────────────────────────────────
 
-    with st.container(border=True):
-        st.markdown("##### 비지도학습 M2* 분석 데이터")
-        st.caption(
-            "단일 `.log` 또는 여러 날짜의 `.log`가 들어 있는 `.zip`을 업로드하면 "
-            "기존에 학습해 둔 M2* 정상 기준으로 분석합니다. 업로드 데이터로 모델을 다시 학습하지 않습니다."
-        )
+    with st.container(border=True, key="inputs"):
+        upload_col, reset_col = st.columns([4, 1], vertical_alignment="center")
 
-        m2_uploaded = st.file_uploader(
+        m2_uploaded = upload_col.file_uploader(
             "M2* 분석 로그",
             type=["log", "zip"],
-            key="m2_uploader",
+            key=f"m2_uploader_{st.session_state.get('upload_no', 0)}",
             label_visibility="collapsed",
         )
 
-        upload_col, reset_col = st.columns([4, 1])
-
-        with upload_col:
-            if m2_uploaded is not None:
-                size_mb = m2_uploaded.size / 1024 / 1024
-                st.caption(f"선택 파일: {m2_uploaded.name} · {size_mb:.2f} MB")
-
         with reset_col:
-            if st.button("기본 5월 데이터", width="stretch"):
+            if st.button(
+                "합성 예시로 복귀", width="stretch", disabled=m2_uploaded is None
+            ):
                 st.session_state.pop("m2_upload_result", None)
                 st.session_state.pop("m2_upload_hash", None)
+                st.session_state["upload_no"] = st.session_state.get("upload_no", 0) + 1
                 st.rerun()
 
         if m2_uploaded is not None:
             m2_bytes = m2_uploaded.getvalue()
-            m2_hash = hashlib.sha1(m2_bytes).hexdigest()
+            m2_hash = (m2_uploaded.name, hashlib.sha256(m2_bytes).hexdigest())
 
             if st.button("M2* 분석 시작", type="primary", width="stretch"):
+                st.session_state.pop("m2_upload_result", None)
                 try:
                     with st.spinner(
                         "FastAPI로 로그 전송 → 공통 전처리 → M2* 추론 → 결과 수신 중..."
@@ -151,47 +64,106 @@ def render_m2_view():
                     st.session_state["m2_upload_result"] = m2_result
                     st.session_state["m2_upload_hash"] = m2_hash
 
-                    st.success("FastAPI를 통한 M2* 분석이 완료되었습니다.")
-
                 except requests.exceptions.ConnectionError:
                     st.error(
                         "통합 FastAPI 서버에 연결할 수 없습니다. "
                         "프로젝트 루트에서 `python run_app.py`로 실행해주세요."
                     )
 
+                    return
                 except requests.exceptions.Timeout:
                     st.error("M2* 분석 시간이 초과되었습니다.")
+                    return
 
                 except Exception as exc:
-                    st.error(f"M2* 분석 중 오류: {exc}")
+                    st.error(f"M2* 분석 실패 · {exc}")
+                    return
 
     # 업로드 분석 결과가 현재 선택한 파일과 같을 때만 대시보드 데이터로 사용
     use_uploaded_m2 = False
 
     if m2_uploaded is not None:
-        current_m2_hash = hashlib.sha1(m2_uploaded.getvalue()).hexdigest()
         use_uploaded_m2 = (
             "m2_upload_result" in st.session_state
-            and st.session_state.get("m2_upload_hash") == current_m2_hash
+            and st.session_state.get("m2_upload_hash") == m2_hash
         )
 
     if use_uploaded_m2:
         m2_result = st.session_state["m2_upload_result"]
-        df = m2_result["df"]
-        alarms = m2_result["alarms"]
-        novel = m2_result["novel"]
-        events = m2_result["events"]
-        daily = m2_result["daily"]
-        meta = m2_result["meta"]
-        data_source_text = "업로드 로그 · FastAPI → M2* 추론"
+        data_source_text = "업로드 로그 · M2* 추론"
+    elif m2_uploaded is not None:
+        st.info("선택한 파일의 분석을 시작하세요.")
+        return
     else:
-        df = default_df
-        alarms = default_alarms
-        novel = default_novel
-        events = default_events
-        daily = default_daily
-        meta = default_meta
-        data_source_text = "기본 2026년 5월 분석 결과"
+        try:
+            m2_result = load_demo(
+                DEMO, DEMO.stat().st_mtime_ns, ARTIFACT_PATH.stat().st_mtime_ns
+            )
+        except (OSError, RuntimeError, ValueError):
+            st.warning(f"합성 예시 분석 불가 · {GUIDE}")
+            return
+        data_source_text = "합성 Test · 이상 주입 ZIP"
+
+    df = m2_result["df"]
+    alarms = m2_result["alarms"]
+    novel = m2_result["novel"]
+    events = m2_result["events"]
+    daily = m2_result["daily"]
+    meta = m2_result["meta"]
+    if df.empty:
+        st.info("표시할 측정 기록이 없습니다.")
+        return
+    if df.machine.nunique() > 1:
+        machine = st.selectbox("분석 설비", df.machine.unique())
+        df = df.loc[df.machine.eq(machine)]
+        alarms = alarms.loc[alarms.machine.eq(machine)]
+        novel = novel.loc[novel.machine.eq(machine)]
+        events = events.loc[events.machine.eq(machine)]
+        daily = make_daily_table(df, alarms, novel)
+        daily["date"] = pd.to_datetime(daily["date"])
+    known = df[df.analysis_status.isin(["정상", "이상"])]
+    context = known.groupby(["tool", "band"]).size().reset_index(name="측정 수")
+    st.caption(
+        f"{df.machine.iloc[0]}　 /　 분석 가능 조건 {len(context):,}종　 /　 {len(known):,}개 판정 가능"
+    )
+    counts = df.analysis_status.value_counts()
+    kpi_row(
+        [
+            dict(
+                label=name,
+                value=f"{counts.get(name, 0):,}",
+                unit="건",
+                dot=color,
+                sub=detail,
+            )
+            for name, color, detail in [
+                ("정상", STATES["정상"], "등록 조건 내 정상 판정"),
+                ("이상", STATES["이상"], f"알람 {len(alarms):,}건"),
+                (
+                    "미등록 운전 조건",
+                    STATES["미등록 운전 조건"],
+                    "신규 패턴 · 판단 보류",
+                ),
+                (
+                    "분석 대상 제외",
+                    STATES["분석 대상 제외"],
+                    f"RPM 과도 상태 {df.state.eq('transient').sum():,}건 포함",
+                ),
+            ]
+        ]
+    )
+    with st.expander("공구별 분석 가능 조건 및 측정 기록"):
+        if context.empty:
+            st.info("등록 조건의 정상 운전 구간이 없습니다.")
+        else:
+            st.dataframe(
+                context.rename(columns={"tool": "공구", "band": "RPM 대역 (천 rpm)"}),
+                hide_index=True,
+            )
+        st.dataframe(
+            df[["ts", "machine", "state", "analysis_status", "rpm", "srate", "tool"]],
+            hide_index=True,
+        )
 
     DATES = sorted(df.ts.dt.date.unique())
 
@@ -209,19 +181,19 @@ def render_m2_view():
         unsafe_allow_html=True,
     )
 
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab2, tab1, tab3, tab4 = st.tabs(
         [
-            "① 실시간 관제 (리플레이)",
-            "② 이상 알람",
-            "③ 운영 리포트",
-            "④ 분석 방법과 신뢰성",
+            "이상 알람",
+            "측정 리플레이",
+            "운영 리포트",
+            "판정 기준",
         ]
     )
 
     # ──────────────────────────────── ① 실시간 관제 ────────────────────────────────
     STATE_KR = {
         "steady": ("가공 중", T["good"]),
-        "transient": ("가감속", T["warn"]),
+        "transient": ("RPM 과도 상태", T["warn"]),
         "ready": ("대기", T["muted"]),
         "error": ("알람", T["critical"]),
     }
@@ -238,12 +210,12 @@ def render_m2_view():
             vertical_spacing=0.10,
             subplot_titles=("스핀들 부하 (%)", "스핀들 회전수 (rpm)"),
         )
-        sd = w[w.state == "steady"]
-        if len(sd):  # 기대 부하 밴드 (컨텍스트 기대치 ±3σ) — 은은한 워시
+        sd = w[w.analysis_status.isin(["정상", "이상"])]
+        if len(sd):  # 기대 부하 밴드 (컨텍스트 기대치 학습 임계값) — 은은한 워시
             fig.add_trace(
                 go.Scatter(
                     x=sd.ts,
-                    y=(sd.ms + 3 * sd.ss),
+                    y=(sd.ms + meta["thr_z"] * sd.ss),
                     line=dict(width=0),
                     showlegend=False,
                     hoverinfo="skip",
@@ -254,7 +226,7 @@ def render_m2_view():
             fig.add_trace(
                 go.Scatter(
                     x=sd.ts,
-                    y=(sd.ms - 3 * sd.ss).clip(lower=0),
+                    y=(sd.ms - meta["thr_z"] * sd.ss).clip(lower=0),
                     fill="tonexty",
                     fillcolor=T["band"],
                     line=dict(width=0),
@@ -282,14 +254,14 @@ def render_m2_view():
                     x=tr_.ts,
                     y=tr_.sload,
                     mode="markers",
-                    name="가감속 중",
+                    name="RPM 과도 상태",
                     marker=dict(
                         color=T["yellow"],
                         size=7,
                         symbol="diamond",
                         line=dict(color="#0d0d0d", width=1),
                     ),
-                    hovertemplate="가감속 중 %{y:.0f}%<extra></extra>",
+                    hovertemplate="RPM 과도 상태 %{y:.0f}%<extra></extra>",
                 ),
                 1,
                 1,
@@ -339,24 +311,25 @@ def render_m2_view():
     with tab1:
         left, right = st.columns([1, 3], gap="large")
         with left:
-            preferred_day = dt.date(2026, 5, 12)
-            default_day_index = (
-                DATES.index(preferred_day) if preferred_day in DATES else 0
-            )
             day = st.selectbox(
                 "날짜",
                 DATES,
-                index=default_day_index,
+                index=0,
                 format_func=lambda d: f"{d:%m월 %d일} ({WD[d.weekday()]})",
                 key="mon_day",
             )
-            tsel = st.slider(
-                "시작 시각",
-                value=dt.time(19, 30),
-                step=dt.timedelta(minutes=5),
-                format="HH:mm",
-                key="mon_time",
-            )
+            day_df = df[df.ts.dt.date == day]
+            timeline = day_df.ts.drop_duplicates().tolist()
+            if len(timeline) > 1:
+                t0 = st.select_slider(
+                    "시작 시각",
+                    options=timeline,
+                    value=timeline[min(60, len(timeline) - 1)],
+                    format_func=lambda t: t.strftime("%H:%M:%S"),
+                    key=f"mon_time_{day}_{df.machine.iloc[0]}",
+                )
+            else:
+                t0 = timeline[0]
             speed = st.select_slider(
                 "재생 속도", ["느리게", "보통", "빠르게"], value="보통"
             )
@@ -364,8 +337,6 @@ def render_m2_view():
             st.caption(
                 "선택한 기록을 관제 화면처럼 재생합니다. 빨간 점선·음영이 알람 지점과 지속 구간."
             )
-        day_df = df[df.ts.dt.date == day]
-        t0 = pd.Timestamp.combine(day, tsel)
         ph = right.empty()
 
         def draw(t_cur):
@@ -373,10 +344,15 @@ def render_m2_view():
                 upto = day_df[day_df.ts <= t_cur]
                 cur = upto.iloc[-1] if len(upto) else day_df.iloc[0]
                 run_pct = (upto.status == "STATUS_RUN").mean() * 100 if len(upto) else 0
-                label, color = STATE_KR[cur.state]
+                label = STATE_KR[cur.state][0]
                 kpi_row(
                     [
-                        dict(label="설비 상태", value=label, dot=color),
+                        dict(
+                            label=label,
+                            value=cur.analysis_status,
+                            dot=STATES[cur.analysis_status],
+                            small=True,
+                        ),
                         dict(label="현재 공구", value=f"T{int(cur.tool):02d}"),
                         dict(
                             label="스핀들 회전수", value=f"{cur.rpm:,.0f}", unit="rpm"
@@ -386,21 +362,25 @@ def render_m2_view():
                             label="금일 가동률",
                             value=f"{run_pct:.1f}",
                             unit="%",
-                            sub="00시부터 현재까지",
+                            sub="선택일 측정 기준",
                         ),
                     ]
                 )
                 st.plotly_chart(
-                    monitor_figure(day_df, t_cur), width="stretch", config=NOBAR
+                    monitor_figure(day_df, t_cur),
+                    width="stretch",
+                    config=NOBAR,
+                    key=f"replay_{t_cur.value}",
                 )
 
         if play:
             delay = {"느리게": 1.0, "보통": 0.5, "빠르게": 0.15}[speed]
-            t_cur, end = t0, day_df.ts.max()
-            while st.session_state.get("play", False) and t_cur < end:
+            frames = day_df.loc[day_df.ts >= t0, "ts"]
+            for t_cur in frames.groupby(frames.dt.floor("min")).first():
                 draw(t_cur)
-                t_cur += pd.Timedelta(minutes=1)
                 time.sleep(delay)
+            if frames.iloc[-1] != t_cur:
+                draw(frames.iloc[-1])
         else:
             draw(t0)
 
@@ -409,24 +389,19 @@ def render_m2_view():
         with st.container(border=True):
             st.markdown("##### 분석 기간 전체 이상 점수 추이")
             st.caption(
-                "같은 공구·회전수 조건의 평소 부하 대비 이탈 점수. 점선을 넘는 상태가 이어지면 알람, "
-                "회색 음영은 기준값을 뽑은 학습 구간."
+                "운전조건별 부하 이탈의 5분 최대치입니다. 순간 채널은 6회 연속 초과, 드리프트는 EWMA 기준을 적용합니다."
             )
-            sd_all = df[df.state == "steady"].set_index("ts")
-            z5 = sd_all.zload.abs().resample("5min").max().dropna()
-            e5 = sd_all.ewma.abs().resample("5min").max().dropna()
-            ymax = float(max(z5.max(), e5.max()) * 1.02)
+            sd_all = df[df.analysis_status.isin(["정상", "이상"])].set_index("ts")
+            z5 = sd_all.zload.abs().resample("5min").max()
+            e5 = sd_all.ewma.abs().resample("5min").max()
+            ymax = float(max(meta["thr_z"], meta["thr_ew"], z5.max(), e5.max()) * 1.02)
             fig = go.Figure()
-            fig.add_vrect(
-                x0="2026-05-01",
-                x1="2026-05-22",
-                fillcolor="rgba(137,135,129,0.09)",
-                line_width=0,
-            )
             fig.add_trace(
                 go.Scatter(
                     x=z5.index,
                     y=z5.values,
+                    mode="lines+markers",
+                    marker_size=4,
                     name=f"순간 변동 (기준 {meta['thr_z']:.1f})",
                     line=dict(color=T["blue"], width=1.3),
                     hovertemplate="%{y:.1f}<extra>순간 변동</extra>",
@@ -436,6 +411,8 @@ def render_m2_view():
                 go.Scatter(
                     x=e5.index,
                     y=e5.values,
+                    mode="lines+markers",
+                    marker_size=4,
                     name=f"점진적 변화 (기준 {meta['thr_ew']:.1f})",
                     line=dict(color=T["aqua"], width=1.3),
                     hovertemplate="%{y:.1f}<extra>점진적 변화</extra>",
@@ -462,20 +439,26 @@ def render_m2_view():
                     )
                 )
             fig.update_yaxes(range=[0, ymax * 1.14], title=None)
-            fig.update_xaxes(tickformat="%m/%d")
+            fig.update_xaxes(tickformat="%m/%d<br>%H:%M")
             st.plotly_chart(style(fig, 330), width="stretch", config=NOBAR)
 
         st.markdown(f"##### 이상 알람 내역 — 총 {len(alarms)}건")
         st.caption(
-            "순간: 부하가 기준을 크게 벗어난 상태가 30초 이상 지속 · 드리프트: 평소 수준에서 서서히 멀어지는 변화"
+            "순간: 부하가 기준을 크게 벗어난 상태가 6회 연속 관측 · 드리프트: 평소 수준에서 서서히 멀어지는 변화"
         )
         ch = st.multiselect(
             "알람 유형", ["순간", "드리프트"], default=["순간", "드리프트"]
         )
-        view = alarms[alarms.채널.apply(lambda s: any(c in s for c in ch))]
+        st.caption(
+            "지속 시간은 첫·마지막 감지 시각 차이에 해당 설비의 대표 수집 주기를 더한 추정치입니다."
+        )
+        view = alarms.loc[
+            alarms.채널.apply(lambda s: any(c in s for c in ch)).astype(bool)
+        ]
         st.dataframe(
             view[
                 [
+                    "machine",
                     "시작",
                     "지속초",
                     "채널",
@@ -573,7 +556,7 @@ def render_m2_view():
         ):
             st.dataframe(events, width="stretch", hide_index=True, column_config=dt_cfg)
 
-    # ──────────────────────────────── ③ 운영 리포트 ────────────────────────────────
+    # ──────────────────────────────── 운영 리포트 ────────────────────────────────
 
     longest_run_hours, longest_run_period = longest_run_summary(df)
 
@@ -595,7 +578,7 @@ def render_m2_view():
                     label="이상 알람", value=f"{int(daily.이상알람.sum())}", unit="건"
                 ),
                 dict(
-                    label="가감속 구간 사이클",
+                    label="RPM 과도 구간 사이클",
                     value=f"{(df.state == 'transient').sum():,}",
                     sub="M2* 이상 판정과 분리해 관리",
                 ),
@@ -689,175 +672,13 @@ def render_m2_view():
                 style(f2, 250, legend=False, top=16), width="stretch", config=NOBAR
             )
 
-        with st.container(border=True):
-            st.markdown("""
-    ##### 기준 데이터셋에서 확인된 데이터 품질 이슈와 개선 제안
-    아래 내용은 **M2* 정상 기준을 구축한 2026년 5월 기업 데이터셋에서 확인한 사항**입니다.
-    현재 새로 업로드한 로그에서 동일 현상이 발생했다고 자동으로 판정한 결과는 아닙니다.
-
-    - **축별 부하 기록 이슈** — 기준 데이터셋에서는 X/Y/Z 축 부하가 동일하게 기록되어 축 단위 진단에 활용하기 어려웠습니다.
-    - **알람 코드 미기록** — 기준 데이터셋의 알람 이벤트에는 상세 코드가 없어 실제 고장 원인과 연결하기 어려웠습니다.
-    - **감속 구간의 높은 부하** — 기준 데이터 분석에서는 높은 부하 스파이크가 가감속 구간에서 나타날 수 있어, M2*는 가감속을 정상 가공 이상 판정과 분리합니다.
-    - **수집 공백** — 기준 데이터셋에서 일부 주기적·불규칙 수집 공백이 관찰되었습니다.
-    - **다음 단계 제안** — 실제 고장 시점과 정비 필요성을 검증하려면 알람 코드, 정비 이력(CMMS), 진동·전류 센서, NC 프로그램명 등의 추가 데이터가 필요합니다.
-    """)
-
-    # ──────────────────────────────── ④ 모델 검증 ────────────────────────────────
-    # 표·차트의 수치는 experiments/benchmark.py가 산출한 data/bench.csv를 그대로 읽는다.
-    INJ_LABEL = {
-        "지속과부하": "지속 과부하",
-        "공구파손": "공구 파손형",
-        "완만한저하": "완만한 저하",
-    }
-    SHORT = {
-        "단순 임계값 감시 (SPC)": "단순 임계값",
-        "머신러닝 일괄 탐지 (Isolation Forest)": "머신러닝 일괄",
-        "운전조건별 비교 — 채택": "채택 방식",
-        "운전조건별 Isolation Forest (보조)": "조건별 IF",
-        "패턴 재구성 (PCA)": "패턴 재구성",
-        "신경망 (오토인코더)": "신경망",
-        "신경망 (LSTM 오토인코더)": "LSTM",
-    }
-
-    def fmt_detect(rate, sec, n=None):
-        """탐지율 + (최초 알람까지 평균 시간) 셀 문자열. 표본(n) 5개 미만이면 병기해 표본 부족을 알린다."""
-        if rate <= 0 or pd.isna(sec):
-            return f"{rate:.0f}%"
-        t = f"{sec / 60:.0f}분" if sec >= 90 else f"{sec:.0f}초"
-        tag = f", n={int(n)} 표본 부족" if n is not None and n < 5 else ""
-        return f"{rate:.0f}% ({t}{tag})"
-
     with tab4:
-        if not (DATA_DIR / "bench.csv").exists():
-            st.info(
-                "벤치마크 결과 파일(data/bench.csv)이 아직 없습니다. "
-                "`python experiments/benchmark.py`를 실행하면 이 탭이 채워집니다."
-            )
-        else:
-            bench = pd.read_csv(DATA_DIR / "bench.csv")
-            adopted = bench[bench.채택 == 1].iloc[0]
-            benchmark_train_end = pd.Timestamp(
-                default_meta["train_range"].split("~")[1].strip()
-            )
-            test_from = benchmark_train_end + pd.Timedelta("1D")
-            test_sd = default_df[
-                (default_df.ts >= test_from)
-                & (default_df.state == "steady")
-                & (default_df.status == "STATUS_RUN")
-                & (default_df.rpm > 0)
-                & (default_df.feed > 0)
-            ]
-            novel_share = 100 * test_sd.novel.mean()
-            st.markdown(f"""
-    ##### 모델 개발 시 벤치마크 — 2026년 5월 기준
-    아래 표와 탐지율은 **현재 업로드 파일을 평가한 수치가 아니라**, M2*를 개발할 때
-    2026년 5월 기준 데이터에 가상 이상을 주입해 비교한 고정 검증 결과입니다.
-
-    실제 고장 기록이 없는 데이터 → 고장과 비슷한 가상 이상 신호를 심어 놓고 방식별로 얼마나
-    잡는지 시험함. {len(bench)}가지 방식 모두 같은 조건(학습 5/1–21, 시험 5/22–31, 기준값 산출 규칙 동일).
-
-    이상 유형 3가지 × 각 60회 — 지속 과부하(+12%p, 11분) · 공구 파손형(부하 소실, 3분) ·
-    완만한 저하(2.3시간에 +8%p).
-
-    주입은 학습 기간에 있던 운전조건 구간에만 함. 시험 구간의 {novel_share:.0f}%는 학습에 없던
-    새 조건이라 알람 대신 "새 운전조건 알림"(탭 ②)으로 빠지며, 탐지율 시험 대상이 아님.
-    실운영에서는 기준값을 주기적으로 재학습하면 이 비율이 줄어듦.
-    """)
-            disp = pd.DataFrame(
-                {
-                    "분석 방식": bench.방식,
-                    "오탐 (건/일)": bench.오탐_건일,
-                    **{
-                        INJ_LABEL[k]: [
-                            fmt_detect(r, s, n)
-                            for r, s, n in zip(
-                                bench[f"{k}_탐지율"],
-                                bench[f"{k}_평균탐지초"],
-                                bench[f"{k}_탐지n"]
-                                if f"{k}_탐지n" in bench.columns
-                                else [None] * len(bench),
-                            )
-                        ]
-                        for k in INJ_LABEL
-                    },
-                }
-            )
-            st.dataframe(
-                disp,
-                width="stretch",
-                hide_index=True,
-                column_config={
-                    "분석 방식": st.column_config.TextColumn(
-                        "분석 방식", width="medium"
-                    ),
-                    "오탐 (건/일)": st.column_config.NumberColumn(
-                        "오탐 (건/일)", format="%.2f", width="small"
-                    ),
-                },
-            )
-            st.caption(
-                "괄호 안은 이상 발생부터 알람 확정까지의 평균 시간. 채택 방식은 두 채널 중 먼저 확정된 쪽 "
-                "기준이라 30초 지속 조건보다 빠를 수 있음(큰 이탈은 점진적 변화 채널이 2~3사이클 만에 확정). "
-                "오탐(건/일)은 시험 구간 달력일수(약 10일) 기준 — 가동 여부와 무관하게 하루에 몇 번 울리는가. "
-                "'n=x 표본 부족' 표기는 60회 주입 중 성공 사례가 5건 미만이라 평균 시간이 통계적으로 "
-                "의미가 약하다는 뜻(예: n=1이면 그 시간은 평균이 아니라 유일한 성공 사례 값)."
-            )
-
-            with st.container(border=True):
-                st.markdown("##### 이상 유형별 탐지율 (%)")
-                short = [SHORT.get(m, m) for m in bench.방식]
-                fig = go.Figure()
-                for k, col in zip(INJ_LABEL, [T["blue"], T["orange"], T["aqua"]]):
-                    fig.add_trace(
-                        go.Bar(
-                            x=short,
-                            y=bench[f"{k}_탐지율"],
-                            name=INJ_LABEL[k],
-                            marker_color=col,
-                            marker=dict(cornerradius=3),
-                            hovertemplate="%{y:.0f}%<extra>"
-                            + INJ_LABEL[k]
-                            + "</extra>",
-                        )
-                    )
-                i_adopt = int(bench.index[bench.채택 == 1][0])
-                fig.add_vrect(
-                    x0=i_adopt - 0.5,
-                    x1=i_adopt + 0.5,
-                    fillcolor="rgba(255,255,255,0.045)",
-                    line_width=0,
-                )
-                fig.add_annotation(
-                    x=i_adopt,
-                    y=113,
-                    text="채택",
-                    showarrow=False,
-                    font=dict(size=12, color=T["ink"], family=FONT),
-                )
-                fig.update_layout(barmode="group", bargap=0.32, bargroupgap=0.12)
-                fig.update_yaxes(range=[0, 120], tickvals=[0, 25, 50, 75, 100])
-                st.plotly_chart(style(fig, 320), width="stretch", config=NOBAR)
-
-            rate_cols = [f"{k}_탐지율" for k in INJ_LABEL]
-            adopt_min = bench.loc[bench.채택 == 1, rate_cols].min(axis=1).iloc[0]
-            rival_fp = bench.loc[
-                (bench.채택 == 0) & (bench[rate_cols] >= 50).all(axis=1), "오탐_건일"
-            ]
-            rival_txt = (
-                f"세 유형을 다 잡은 방식이 하나 더 있으나 오탐이 하루 {rival_fp.min():.2f}건이라 "
-                "현장 적용은 어려움."
-                if len(rival_fp)
-                else "다른 방식들은 세 유형 중 일부를 놓침."
-            )
-            st.markdown(f"""
-    ##### 채택 방식을 선택한 이유
-    세 유형 전부를 {adopt_min:.0f}% 이상 잡으면서 오탐을 하루 {adopted.오탐_건일:.1f}건으로 막은 것은
-    채택한 운전조건별 비교 방식뿐. {rival_txt}
-
-    전역 방식들이 놓치는 건 "그 운전조건에서는 비정상이지만 값 자체는 흔한" 이상 —
-    저속 가공에서 부하 15%는 문제 신호일 수 있지만 고속 가공에서는 정상 수치인 식.
-
-    오탐을 줄인 장치는 셋: 가감속 순간 분리, 처음 보는 조건은 별도 알림, 순간 이탈은 30초 지속 시에만
-    알람(이 규칙만으로 순간 채널 오탐 하루 3.0건 → 0건). 남은 오탐 하루 {adopted.오탐_건일:.1f}건은 전부
-    '점진적 변화' 쪽이며, 주 단위 기준값 갱신으로 관리 가능한 수준.
-    """)
+        st.write(
+            f"부하 이탈 절댓값이 {meta['thr_z']:.4f}를 6회 연속 초과하거나 "
+            f"EWMA 절댓값이 {meta['thr_ew']:.4f}를 넘으면 이상입니다. "
+            "Isolation Forest는 보조 채널이며 단독 알람을 생성하지 않습니다."
+        )
+        st.caption(
+            "미등록 조건은 정상 기준이 없습니다. RPM 이상은 steady 조건 밖에서 탐지되지 않을 수 있습니다."
+        )
+        render_model_results("M2")

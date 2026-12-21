@@ -9,6 +9,8 @@ import pandas as pd
 
 M2_RESPONSE_COLUMNS = [
     "ts",
+    "machine",
+    "analysis_status",
     "status",
     "state",
     "tool",

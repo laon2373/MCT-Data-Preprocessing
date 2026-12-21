@@ -1,9 +1,13 @@
+from decimal import Decimal, InvalidOperation
+
+import numpy as np
 import pandas as pd
 
 # 상대 Feature 계산 시 0으로 나누는 것을 방지하는 안전 하한
 LOAD_EPS = 1.0
 RPM_STD_EPS = 1.0
 RPM_ERROR_EPS = 1.0
+BASELINE_COLUMNS = ["load_center", "rpm_std_center", "rpmerr_center", "rpmerr_tol"]
 
 
 def calculate_base_features(
@@ -100,6 +104,56 @@ def calculate_base_features(
 # =========================================================
 
 
+def _tool_ids(frame, source):
+    """문자열도 반올림 없이 검사한 후 조인 키를 정수로 통일한다."""
+    if not frame.columns.is_unique or "current_tool" not in frame:
+        raise ValueError(f"{source} 입력 오류: 열 중복 또는 current_tool 누락")
+    if frame["current_tool"].isna().any():
+        raise ValueError(f"{source} 입력 오류: current_tool 결측")
+
+    def parse(value):
+        try:
+            tool = Decimal(str(value))
+        except InvalidOperation as exc:
+            raise ValueError(
+                f"{source} 입력 오류: current_tool 숫자 형식 오류"
+            ) from exc
+        if (
+            not tool.is_finite()
+            or tool != tool.to_integral_value()
+            or not -(2**63) <= tool < 2**63
+        ):
+            raise ValueError(
+                f"{source} 입력 오류: current_tool은 유한한 정수여야 합니다."
+            )
+        return int(tool)
+
+    return frame["current_tool"].map(parse).astype("int64")
+
+
+def _validate_baseline(baseline):
+    result = baseline.copy()
+    result["current_tool"] = _tool_ids(result, "Baseline")
+    if result["current_tool"].duplicated().any():
+        raise ValueError("Baseline 입력 오류: current_tool이 중복되었습니다.")
+
+    for name in BASELINE_COLUMNS:
+        if name not in result:
+            raise ValueError(f"Baseline 입력 오류: {name} 열 누락")
+        raw = result[name]
+        if raw.dtype.kind in "bcmM":
+            raise ValueError(f"Baseline 입력 오류: {name}은 실수여야 합니다.")
+        values = pd.to_numeric(raw, errors="coerce")
+        # 원래 결측인 값만 미지원 처리한다. 변환 과정에서 생긴 NaN은 오류다.
+        if (raw.notna() & values.isna()).any() or np.isinf(values).any():
+            raise ValueError(f"Baseline 입력 오류: {name} 숫자 형식 오류 또는 무한대")
+        # 지령 RPM - 측정 RPM의 중심값은 음수일 수 있다.
+        if name != "rpmerr_center" and values.lt(0).any():
+            raise ValueError(f"Baseline 입력 오류: {name}은 음수일 수 없습니다.")
+        result[name] = values
+    return result
+
+
 def apply_tool_baseline(
     feature_df,
     baseline,
@@ -113,32 +167,17 @@ def apply_tool_baseline(
     """
 
     df = feature_df.copy()
-    baseline_df = baseline.copy()
-
-    df["current_tool"] = pd.to_numeric(
-        df["current_tool"],
-        errors="raise",
-    ).astype(int)
-
-    baseline_df["current_tool"] = pd.to_numeric(
-        baseline_df["current_tool"],
-        errors="raise",
-    ).astype(int)
+    df["current_tool"] = _tool_ids(df, "Feature")
+    baseline_df = _validate_baseline(baseline)
 
     df = df.merge(
         baseline_df,
         on="current_tool",
         how="left",
+        validate="many_to_one",
     )
 
-    baseline_columns = [
-        "load_center",
-        "rpm_std_center",
-        "rpmerr_center",
-        "rpmerr_tol",
-    ]
-
-    df["supported"] = df[baseline_columns].notna().all(axis=1)
+    df["supported"] = df[BASELINE_COLUMNS].notna().all(axis=1)
 
     df["reason"] = ""
 

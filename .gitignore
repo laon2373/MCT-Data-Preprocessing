@@ -33,3 +33,38 @@ Thumbs.db
 .venv-phase1/
 .ruff_cache/
 .pytest_cache/
+
+# Local QA reports
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+/qa-results/
+
+# 로컬 환경, 비밀 파일, IDE
+.venv-*/
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.key
+*.pem
+*.p12
+*.pfx
+credentials.json
+.idea/
+*.swp
+*.tmp
+*.bak
+*.log
+logs/
+desktop.ini
+
+# 재생성 가능한 도구 출력 및 로컬 검토 사본
+.mypy_cache/
+.tox/
+build/
+dist/
+*.egg-info/
+/coverage.json
+/pytest.xml
+/phase6-review.zip

@@ -48,19 +48,23 @@ def api_predict_m2(filename, file_bytes):
     with archive:
         df = pd.read_csv(
             archive.open("df.csv"),
+            converters={"machine": str},
             parse_dates=["ts"],
             low_memory=False,
         )
         alarms = pd.read_csv(
             archive.open("alarms.csv"),
+            converters={"machine": str},
             parse_dates=["시작", "종료"],
         )
         novel = pd.read_csv(
             archive.open("novel.csv"),
+            converters={"machine": str},
             parse_dates=["시작", "종료"],
         )
         events = pd.read_csv(
             archive.open("events.csv"),
+            converters={"machine": str},
             parse_dates=["시각"],
         )
         daily = pd.read_csv(
@@ -116,3 +120,16 @@ def analyze_zip(uploaded_bytes, notify):
                 results.append(api_predict_log(name, source.read()))
             notify(index, len(members), None)
     return aggregate_zip_results(results)
+
+
+def model_health():
+    """A 503 still carries the readiness of each individual model."""
+    try:
+        response = requests.get(API_BASE + "/health", timeout=5)
+        if response.status_code in (200, 503):
+            models = response.json()["models"]
+            if isinstance(models, dict):
+                return models
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        pass
+    return {}

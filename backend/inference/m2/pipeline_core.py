@@ -9,6 +9,8 @@ app.py는 이 모듈을 임포트하지 않는다(대시보드 단독 구동 원
 import numpy as np
 import pandas as pd
 
+from backend.preprocessing.build_clean_dataset import INTERVAL_THRESHOLD_SECONDS
+
 CF = ["zload", "zfeed", "drpm_l", "rstd", "rmax_z"]  # M3(보조 다변량 채널) 특징
 PERSIST_K = 6  # 순간 채널 지속 판정: 6사이클(≈30초) 연속 초과 시 알람
 GAP_RPM = 200  # steady 판정: |rpm-srate| ≤ 200 그리고 drpm ≤ 200
@@ -70,6 +72,43 @@ def is_novel(stats, tool, band):
     return (tool, band) not in stats["ctx"]
 
 
+def order_measurements(df):
+    """서비스·배치 공통. 행 제외 전에 설비별 원래 측정 순서를 기록한다."""
+    if "machine" not in df or "ts" not in df:
+        raise ValueError("M2* 분석에는 설비명과 측정 시각이 필요합니다.")
+    if df.machine.isna().any() or df.machine.astype(str).str.strip().eq("").any():
+        raise ValueError("M2* 설비명이 비어 있습니다.")
+    if df.ts.isna().any():
+        raise ValueError("M2* 측정 시각이 비어 있거나 유효하지 않습니다.")
+    ordered = df.sort_values("ts", kind="stable", ignore_index=True)
+    ordered["_sample_no"] = ordered.groupby("machine", sort=False).cumcount()
+    return ordered
+
+
+def _analysis_groups(sd, values):
+    """설비·시각 순으로 연속 구간을 묶고 원래 행 위치를 인덱스로 유지한다."""
+    # 메타데이터 없는 단위 호출은 전달된 순서의 단일 시퀀스다.
+    keys = ["machine", "ts", "tool", "band", "state", "_sample_no"]
+    frame = sd[[k for k in keys if k in sd]].reset_index(drop=True)
+    order = [k for k in ("machine", "ts") if k in frame]
+    if order:
+        frame = frame.sort_values(order, kind="stable")
+
+    boundary = pd.Series(False, index=frame.index)
+    for key in ("machine", "tool", "band", "state"):
+        if key in frame:
+            boundary |= frame[key].ne(frame[key].shift()).fillna(True)
+    if "ts" in frame:
+        gap = frame.ts.diff()
+        boundary |= gap.isna() | gap.gt(pd.Timedelta(seconds=INTERVAL_THRESHOLD_SECONDS))
+    if "_sample_no" in frame:
+        # 필터링 전의 비절삭·transient 또는 결측 행이 빠졌다면 짧은 공백도 분리한다.
+        boundary |= frame["_sample_no"].diff().ne(1)
+
+    ordered = values.reset_index(drop=True).iloc[frame.index]
+    return ordered.groupby(boundary.cumsum(), sort=False)
+
+
 def score_steady(sd, stats):
     """steady 프레임에 novel·ms·ss·zload·zfeed·drpm_l·rstd·rmax_z·ewma 컬럼 부여."""
     pairs = [lookup(stats, t, b) for t, b in zip(sd.tool, sd.band)]
@@ -81,11 +120,13 @@ def score_steady(sd, stats):
         [p[1][1] for p in pairs]
     )
     sd["drpm_l"] = np.log1p(sd.drpm)
-    sd["rstd"] = sd.sload.rolling(12, min_periods=3).std().fillna(0)
-    sd["rmax_z"] = sd.zload.rolling(12, min_periods=3).max().fillna(0)
-    sd["ewma"] = sd.groupby([sd.tool, sd.band], sort=False)["zload"].transform(
-        lambda s: s.ewm(span=60).mean()
-    )
+    groups = _analysis_groups(sd, sd[["sload", "zload"]])
+    rolling = groups.rolling(12, min_periods=3)
+    rstd = rolling["sload"].std().fillna(0)
+    rmax = rolling["zload"].max().fillna(0)
+    ewma = groups["zload"].ewm(span=60).mean()
+    for name, values in (("rstd", rstd), ("rmax_z", rmax), ("ewma", ewma)):
+        sd[name] = values.droplevel(0).sort_index().to_numpy()
     return sd
 
 
@@ -113,7 +154,9 @@ def persist(flags, k=PERSIST_K):
 def flag_channels(sd, thr):
     """채널 3개 판정. novel 컨텍스트는 어떤 채널에서도 알람으로 승격하지 않는다."""
     known = ~sd.novel.values
-    sd["f_pt"] = persist((sd.zload.abs() > thr["thr_z"]).values) & known
+    exceeded = (sd.zload.abs() > thr["thr_z"]) & known
+    flags = _analysis_groups(sd, exceeded).transform(persist)
+    sd["f_pt"] = flags.sort_index().to_numpy(dtype=bool)
     sd["f_ew"] = (sd.ewma.abs() > thr["thr_ew"]) & known
     sd["f_m3"] = (sd.m3 > thr["thr_m3"]) & known
     return sd

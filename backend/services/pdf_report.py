@@ -85,13 +85,14 @@ def make_pdf_report(result):
         fontSize=18,
         leading=23,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#17365D"),
+        textColor=colors.HexColor("#10263D"),
     )
 
     heading_style = ParagraphStyle(
         "heading_kr",
         parent=styles["Heading2"],
         fontName=font_name,
+        textColor=colors.HexColor("#006F68"),
         fontSize=12,
         leading=16,
         spaceBefore=8,
@@ -111,14 +112,14 @@ def make_pdf_report(result):
         parent=body_style,
         fontSize=7.5,
         leading=11,
-        textColor=colors.HexColor("#555555"),
+        textColor=colors.HexColor("#415974"),
     )
 
     elements = []
 
     elements.append(
         Paragraph(
-            "MCT 3호 지도학습 이상 패턴 분석 보고서",
+            "MCT Monitor  |  XGBoost 절삭 패턴 분석",
             title_style,
         )
     )
@@ -138,7 +139,7 @@ def make_pdf_report(result):
 
     score = safe_float(result.get("score_max"))
 
-    level, _ = score_level(score)
+    level, _ = score_level(score, result["score_policy"])
 
     highest = result.get("highest_window") or {}
 
@@ -204,20 +205,20 @@ def make_pdf_report(result):
                     "BACKGROUND",
                     (0, 0),
                     (0, -1),
-                    colors.HexColor("#EAF2F8"),
+                    colors.HexColor("#E6F6F4"),
                 ),
                 (
                     "BACKGROUND",
                     (2, 0),
                     (2, -1),
-                    colors.HexColor("#EAF2F8"),
+                    colors.HexColor("#E6F6F4"),
                 ),
                 (
                     "GRID",
                     (0, 0),
                     (-1, -1),
                     0.4,
-                    colors.HexColor("#CCCCCC"),
+                    colors.HexColor("#BBD2DA"),
                 ),
                 (
                     "VALIGN",
@@ -405,7 +406,7 @@ def make_pdf_report(result):
                     "BACKGROUND",
                     (0, 0),
                     (-1, 0),
-                    colors.HexColor("#17365D"),
+                    colors.HexColor("#10263D"),
                 ),
                 (
                     "TEXTCOLOR",
@@ -418,7 +419,7 @@ def make_pdf_report(result):
                     (0, 0),
                     (-1, -1),
                     0.35,
-                    colors.HexColor("#CCCCCC"),
+                    colors.HexColor("#BBD2DA"),
                 ),
                 (
                     "VALIGN",
@@ -477,13 +478,26 @@ def make_pdf_report(result):
     elements.append(
         Paragraph(
             "Anomaly Score는 실제 고장 확률이 아니라 모델이 학습한 가상 이상 패턴과의 유사도입니다. "
-            "P95/P99는 실제 2026년 5월 로그 분포의 참고값이며 고장 판정 임계값이 아닙니다. "
+            f"합성 Validation에서 선정한 이상 기준은 {result['score_policy']['threshold']:g} 이상입니다. "
+            f"정상 Window의 P95 {result['score_policy']['p95']:.5f}는 관찰 참고값입니다. "
             "공구 교체나 공정 전환에서도 높은 점수가 나타날 수 있으므로 현장 정보와 함께 판단해야 합니다.",
             small_style,
         )
     )
 
-    doc.build(elements)
+    def page_brand(canvas, document):
+        canvas.saveState()
+        canvas.setFillColor(colors.HexColor("#10263D"))
+        canvas.rect(0, A4[1] - 10 * mm, A4[0], 10 * mm, fill=1, stroke=0)
+        canvas.setFillColor(colors.HexColor("#53E2CD"))
+        canvas.setFont(font_name, 9)
+        canvas.drawString(
+            16 * mm, A4[1] - 6.5 * mm, "MCT Monitor     /     합성 데이터 분석"
+        )
+        canvas.drawRightString(A4[0] - 16 * mm, A4[1] - 6.5 * mm, str(document.page))
+        canvas.restoreState()
+
+    doc.build(elements, onFirstPage=page_brand, onLaterPages=page_brand)
 
     buffer.seek(0)
 

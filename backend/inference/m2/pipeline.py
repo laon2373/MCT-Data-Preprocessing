@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from backend.config import ARTIFACT_PATH
-from backend.preprocessing.archives import open_logs
+from backend.preprocessing.archives import copy_log, open_logs
 from backend.preprocessing.build_clean_dataset import prepare_clean_data
 from backend.preprocessing.parse_mct_log import parse_raw_log
 
@@ -48,6 +48,7 @@ def clean_to_m2_schema(clean_df: pd.DataFrame) -> pd.DataFrame:
     raw.columns = [str(c).strip().lower() for c in raw.columns]
 
     required = [
+        "machine",
         "timestamp",
         "status",
         "current_tool",
@@ -103,7 +104,8 @@ def clean_to_m2_schema(clean_df: pd.DataFrame) -> pd.DataFrame:
         df["alarm"] = 0
 
     df = (
-        df.dropna(
+        core.order_measurements(df)
+        .dropna(
             subset=[
                 "ts",
                 "tool",
@@ -115,7 +117,6 @@ def clean_to_m2_schema(clean_df: pd.DataFrame) -> pd.DataFrame:
                 "status",
             ]
         )
-        .sort_values("ts")
         .reset_index(drop=True)
     )
 
@@ -210,11 +211,8 @@ def parse_uploaded_zip(
                         original_name,
                     )
 
-                with archive.open(info) as source, open(path, "wb") as target:
-                    # read() 전체를 한 번 더 복사하지 않고 스트림으로 기록
-                    import shutil
-
-                    shutil.copyfileobj(source, target, length=1024 * 1024)
+                with path.open("wb") as target:
+                    copy_log(archive, info, target)
 
                 parsed_df, parse_info = _parse_one_log_path(path)
                 parse_info["filename"] = original_name
@@ -231,7 +229,7 @@ def parse_uploaded_zip(
                     )
 
         if progress_callback:
-            progress_callback("cleaning", 0, 1, "월간 데이터 통합/공통 전처리")
+            progress_callback("cleaning", 0, 1, "ZIP 데이터 통합/공통 전처리")
 
         parsed_all = pd.concat(
             parsed_frames,
@@ -239,7 +237,7 @@ def parse_uploaded_zip(
             copy=False,
         )
 
-        # 핵심: 31일을 합친 뒤 공통 Cleaning을 단 한 번 수행
+        # 핵심: ZIP의 LOG를 합친 뒤 공통 Cleaning을 단 한 번 수행
         clean_df = prepare_clean_data(parsed_all)
 
         # 총 clean 행은 전체 기준이며, 각 파일의 parsed_rows 합과 동일해야 한다.
@@ -247,7 +245,7 @@ def parse_uploaded_zip(
             raise RuntimeError("ZIP 통합 Cleaning 전후 행 수가 일치하지 않습니다.")
 
         if progress_callback:
-            progress_callback("cleaning", 1, 1, "월간 데이터 통합/공통 전처리")
+            progress_callback("cleaning", 1, 1, "ZIP 데이터 통합/공통 전처리")
 
         return clean_df, file_infos
 
@@ -284,6 +282,10 @@ def run_m2_inference_from_clean(
     이미 저장된 M2* 정상 기준으로 새 clean 데이터만 추론한다.
     업로드 데이터로 stats/thr/IF를 재학습하지 않는다.
     """
+    df_all = clean_to_m2_schema(clean_df)
+    if df_all.empty:
+        raise ValueError("정제 후 분석 가능한 데이터가 없습니다.")
+
     if not ARTIFACT_PATH.exists():
         raise FileNotFoundError(f"M2* 모델 산출물을 찾지 못했습니다: {ARTIFACT_PATH}")
 
@@ -296,11 +298,6 @@ def run_m2_inference_from_clean(
     if3 = art["if3"]
     trained_meta = art.get("meta", {})
 
-    df_all = clean_to_m2_schema(clean_df)
-
-    if df_all.empty:
-        raise ValueError("정제 후 분석 가능한 데이터가 없습니다.")
-
     # 관제/운영용 전체 데이터의 state는 유지
     df_all = core.classify(df_all)
 
@@ -309,6 +306,7 @@ def run_m2_inference_from_clean(
         (df_all["status"] == "STATUS_RUN") & (df_all["rpm"] > 0) & (df_all["feed"] > 0)
     )
     df_model = df_all[cutting_mask].copy()
+    df_all.drop(columns="_sample_no", inplace=True)
 
     # 결과 컬럼은 전체 데이터에 만든 뒤 모델 대상 행만 채운다.
     for c in ["zload", "ewma", "m3", "ms", "ss"]:
@@ -336,8 +334,13 @@ def run_m2_inference_from_clean(
                 "f_ew",
                 "f_m3",
             ]
-            df_all.loc[sd.index, columns] = sd[columns].values
+            df_all.loc[sd.index, columns] = sd[columns]
 
+    df_all["analysis_status"] = np.select(
+        [df_all.novel, df_all.zload.isna(), df_all.f_pt | df_all.f_ew],
+        ["미등록 운전 조건", "분석 대상 제외", "이상"],
+        default="정상",
+    )
     alarms = make_alarm_table(df_all)
     novel = make_novel_table(df_all)
     events = make_event_table(df_all)
@@ -347,7 +350,7 @@ def run_m2_inference_from_clean(
         "thr_z": float(thr["thr_z"]),
         "thr_ew": float(thr["thr_ew"]),
         "thr_m3": float(thr["thr_m3"]),
-        "device": trained_meta.get("device", "MCT 3호"),
+        "device": ", ".join(df_all.machine.astype(str).unique()),
         "train_range": trained_meta.get("train_range", "-"),
         "note": "저장된 M2* 정상 기준으로 업로드 로그를 추론함",
         "upload_start": str(df_all["ts"].min()),

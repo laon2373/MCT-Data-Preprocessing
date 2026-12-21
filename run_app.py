@@ -16,11 +16,14 @@ M2*와 XGBoost 모두 로컬 FastAPI를 사용한다.
 
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 from backend.config import API_HOST, API_PORT, PROJECT_ROOT
 
@@ -29,15 +32,25 @@ API_MODULE = "backend.api.main:app"
 API_HEALTH = f"http://{API_HOST}:{API_PORT}/health"
 
 
-def wait_for_api(timeout_sec: float = 30.0) -> bool:
+def wait_for_api(proc, instance, timeout_sec: float = 60.0) -> bool:
     """FastAPI가 실제 요청을 받을 수 있을 때까지 잠시 기다린다."""
     deadline = time.time() + timeout_sec
 
     while time.time() < deadline:
+        if proc.poll() is not None:
+            return False
         try:
-            with urllib.request.urlopen(API_HEALTH, timeout=1.0) as response:
+            with urllib.request.urlopen(API_HEALTH, timeout=20) as response:
                 if 200 <= response.status < 300:
-                    return True
+                    info = json.load(response)
+                    return (
+                        info.get("status") == "ok" and info.get("instance") == instance
+                    )
+        except urllib.error.HTTPError as error:
+            if error.code == 503:
+                info = json.load(error)
+                raise RuntimeError(f"{info['models']} {info['message']}") from error
+            raise
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             pass
 
@@ -65,11 +78,12 @@ def main():
         )
 
     print("=" * 68)
-    print("MCT 3호 예지보전 PoC")
+    print("합성 MCT 예지보전 PoC")
     print("=" * 68)
     print("1. 통합 FastAPI 시작")
     print(f"   {API_HEALTH}")
 
+    instance = uuid.uuid4().hex
     api_proc = subprocess.Popen(
         [
             sys.executable,
@@ -82,12 +96,13 @@ def main():
             str(API_PORT),
         ],
         cwd=PROJECT_ROOT,
+        env={**os.environ, "MCT_API_INSTANCE": instance},
     )
 
     streamlit_proc = None
 
     try:
-        if not wait_for_api():
+        if not wait_for_api(api_proc, instance):
             terminate_process(api_proc)
             raise RuntimeError(
                 "FastAPI가 30초 안에 시작되지 않았습니다. "
@@ -109,6 +124,8 @@ def main():
                 "streamlit",
                 "run",
                 str(STREAMLIT_APP),
+                "--server.address",
+                API_HOST,
             ],
             cwd=PROJECT_ROOT,
         )

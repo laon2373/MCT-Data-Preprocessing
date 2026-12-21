@@ -1,108 +1,119 @@
+"""Shared dashboard typography, states, KPI tiles and Plotly defaults."""
+
+from base64 import b64encode
+from html import escape
+from pathlib import Path
+
 import streamlit as st
 
-# ── 디자인 토큰 (다크 서피스 기준 검증 팔레트) ────────────────────────────────
-T = dict(
-    blue="#3987e5",
-    orange="#d95926",
-    aqua="#199e70",
-    yellow="#c98500",
-    critical="#d03b3b",
-    warn="#fab219",
-    good="#0ca30c",
-    ink="#ffffff",
-    ink2="#c3c2b7",
-    muted="#898781",
-    grid="#232322",
-    axis="#383835",
-    band="rgba(57,135,229,0.16)",
-    surface="#1a1a19",
-)
-FONT = '"Malgun Gothic", "Segoe UI", system-ui, sans-serif'
-NOBAR = {"displayModeBar": False}
+T = {
+    "blue": "#62AEFF",
+    "aqua": "#30D5C2",
+    "good": "#38D9AC",
+    "critical": "#FF7585",
+    "warn": "#FFBE61",
+    "orange": "#F9985B",
+    "ink": "#F1F6FC",
+    "ink2": "#BED0E1",
+    "muted": "#93AAC1",
+    "surface": "#122235",
+    "grid": "#22364B",
+    "axis": "#33495F",
+    "band": "rgba(98,174,255,.13)",
+}
+T.update(red=T["critical"], yellow=T["warn"], green=T["good"])
+STATES = {
+    "정상": T["good"],
+    "이상": T["critical"],
+    "미등록 운전 조건": T["warn"],
+    "분석 대상 제외": T["muted"],
+}
+FONT = '"Malgun Gothic", "Apple SD Gothic Neo", "Segoe UI", sans-serif'
+NOBAR = {"displayModeBar": False, "responsive": True}
+
+
+def icon_image(path, color, size=24):
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" '
+        f'fill="none" stroke="{color}" stroke-width="2.3" stroke-linejoin="round">'
+        f'<path d="{path}"/></svg>'
+    )
+    data = b64encode(svg.encode()).decode()
+    return f'<img alt="" src="data:image/svg+xml;base64,{data}">'
 
 
 def apply_theme():
+    css = Path(__file__).with_name("dashboard.css").read_text(encoding="utf-8")
+    st.html(f"<style>{css}</style>")
+
+
+def section(kicker, title, subtitle=""):
     st.markdown(
-        f"""
-    <style>
-    .block-container {{ padding-top: 2.4rem; max-width: 1240px; }}
-    h1 {{ font-size: 1.7rem !important; letter-spacing: -0.01em; }}
-    .chips {{ display:flex; gap:8px; flex-wrap:wrap; margin: 2px 0 6px; }}
-    .chip {{ font-size:.78rem; color:{T["ink2"]}; background:{T["surface"]};
-            border:1px solid rgba(255,255,255,.08); border-radius:999px; padding:3px 11px; }}
-    .kpi-row {{ display:flex; gap:12px; flex-wrap:wrap; margin-bottom: 4px; }}
-    .kpi {{ flex:1 1 0; min-width:118px; background:{T["surface"]};
-           border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:12px 14px 10px; }}
-    .kpi-label {{ font-size:.79rem; color:{T["ink2"]}; margin-bottom:5px; }}
-    .kpi-value {{ font-size:1.62rem; font-weight:600; color:{T["ink"]};
-                 line-height:1.15; display:flex; align-items:baseline; gap:7px; white-space:nowrap; }}
-    .kpi-unit {{ font-size:.95rem; font-weight:500; color:{T["ink2"]}; }}
-    .kpi-sub {{ font-size:.74rem; color:{T["muted"]}; margin-top:5px; }}
-    .dot {{ width:11px; height:11px; border-radius:50%; display:inline-block; align-self:center; }}
-    [data-testid="stDataFrame"] * {{ font-variant-numeric: tabular-nums; }}
-
-    /* ── 상단 분석 모델 선택 ───────────────────────────────────────────── */
-    div[data-testid="stRadio"] {{
-        margin-top: .35rem;
-        margin-bottom: .35rem;
-    }}
-
-    div[data-testid="stRadio"] > div {{
-        gap: 12px;
-    }}
-
-    div[data-testid="stRadio"] label {{
-        flex: 1 1 0;
-        min-width: 180px;
-        background: {T["surface"]};
-        border: 1px solid rgba(255,255,255,.10);
-        border-radius: 12px;
-        padding: 12px 16px !important;
-        transition: border-color .15s ease, background .15s ease, transform .15s ease;
-    }}
-
-    div[data-testid="stRadio"] label:hover {{
-        border-color: rgba(57,135,229,.70);
-        background: rgba(57,135,229,.06);
-    }}
-
-    div[data-testid="stRadio"] label:has(input:checked) {{
-        border-color: {T["blue"]};
-        background: rgba(57,135,229,.14);
-        box-shadow: inset 0 0 0 1px rgba(57,135,229,.16);
-    }}
-
-    div[data-testid="stRadio"] label:has(input:checked) p {{
-        color: {T["ink"]} !important;
-        font-weight: 700 !important;
-    }}
-
-    div[data-testid="stRadio"] label p {{
-        font-size: .92rem !important;
-        color: {T["ink2"]} !important;
-        margin: 0 !important;
-    }}
-
-    .model-nav-kicker {{
-        margin-top: .45rem;
-        color: {T["muted"]};
-        font-size: .75rem;
-        font-weight: 700;
-        letter-spacing: .08em;
-    }}
-
-    .model-nav-desc {{
-        color: {T["ink2"]};
-        font-size: .82rem;
-        margin: .2rem 0 .75rem;
-        line-height: 1.55;
-    }}
-
-    .model-nav-divider {{
-        border-top: 1px solid rgba(255,255,255,.08);
-        margin: .55rem 0 1rem;
-    }}
-    </style>
-    """,
+        f'<div class="eyebrow">{escape(kicker)}</div><div class="section-title">{escape(title)}</div>',
         unsafe_allow_html=True,
     )
+    if subtitle:
+        st.caption(subtitle)
+
+
+def kpi_row(items):
+    cards = []
+    for item in items:
+        label, value, unit, sub = (
+            escape(str(item.get(k, ""))) for k in ("label", "value", "unit", "sub")
+        )
+        color = item.get("dot", T["ink"])
+        size = "compact" if item.get("small") or len(value) > 10 else ""
+        cards.append(
+            f'<div class="kpi"><div class="kpi-label">{label}</div>'
+            f'<div class="kpi-value {size}" style="color:{color}">{value}<small>{unit}</small></div>'
+            f'<div class="kpi-sub">{sub}</div></div>'
+        )
+    st.html('<div class="kpi-row">' + "".join(cards) + "</div>")
+
+
+def style(fig, height=420, legend=True, top=48):
+    """공통 차트 스타일 — 투명 배경, 헤어라인 그리드, 우상단 가로 범례."""
+    fig.update_layout(
+        height=height,
+        margin=dict(l=8, r=12, t=top, b=8),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family=FONT, size=12.5, color=T["ink2"]),
+        hovermode="x unified",
+        hoverlabel=dict(
+            bgcolor=T["surface"],
+            bordercolor="rgba(255,255,255,.15)",
+            font=dict(family=FONT, size=12, color=T["ink"]),
+        ),
+        showlegend=legend,
+        legend=dict(
+            orientation="h",
+            x=1,
+            xanchor="right",
+            y=1.0,
+            yanchor="bottom",
+            bgcolor="rgba(0,0,0,0)",
+            font=dict(size=11.5, color=T["ink2"]),
+            itemwidth=30,
+        ),
+    )
+    fig.update_xaxes(
+        gridcolor=T["grid"],
+        linecolor=T["axis"],
+        zeroline=False,
+        tickfont=dict(size=11, color=T["muted"]),
+    )
+    fig.update_yaxes(
+        gridcolor=T["grid"],
+        linecolor=T["axis"],
+        zeroline=False,
+        tickfont=dict(size=11, color=T["muted"]),
+    )
+    # 서브플롯 제목(가운데 정렬로 생성됨) → 좌측 정렬 소제목
+    for a in fig.layout.annotations:
+        if a.xref == "paper" and a.x == 0.5 and a.xanchor == "center":
+            a.update(
+                x=0, xanchor="left", font=dict(size=13, color=T["ink"], family=FONT)
+            )
+    return fig

@@ -1,31 +1,49 @@
 import pandas as pd
 
+from backend.preprocessing.build_clean_dataset import INTERVAL_THRESHOLD_SECONDS
 
-def episodes(sub: pd.DataFrame, gap: int = 60) -> list[pd.DataFrame]:
-    out = []
-    current = []
-    last = None
 
-    for _, row in sub.sort_values("ts").iterrows():
-        if last is not None and (row.ts - last).total_seconds() > gap:
-            out.append(pd.DataFrame(current))
-            current = []
+def episodes(
+    sub: pd.DataFrame, gap: int = 60, *, by_context: bool = False
+) -> list[pd.DataFrame]:
+    """설비별 직전 감지와의 간격을 비교한다. 같은 시각은 입력 순서를 유지한다."""
+    ordered = sub.sort_values("ts", kind="stable", ignore_index=True)
+    keys = ["machine"]
+    if by_context:
+        # 미감지 행에서 공구가 바뀌었다가 돌아와도 이전 알람과 연결하지 않는다.
+        context = ordered[["tool", "band"]]
+        previous = context.groupby(ordered.machine).shift()
+        ordered["_run"] = (
+            context.ne(previous).any(axis=1).groupby(ordered.machine).cumsum()
+        )
+        keys.append("_run")
+        ordered = ordered.loc[ordered.f_pt | ordered.f_ew]
 
-        current.append(row)
-        last = row.ts
+    gaps = ordered.groupby(keys, sort=False).ts.diff().dt.total_seconds()
+    starts = gaps.isna() | gaps.gt(gap)
+    number = starts.groupby(ordered.machine).cumsum()
+    groups = ordered.groupby([ordered.machine, number], sort=False)
+    return [group.drop(columns="_run") if by_context else group for _, group in groups]
 
-    if current:
-        out.append(pd.DataFrame(current))
 
-    return out
+def sample_intervals(df):
+    """설비별 유효 간격의 중앙값. 추정 불가 시 마지막 표본 길이를 더하지 않는다."""
+    ordered = df.sort_values("ts", kind="stable", ignore_index=True)
+    gaps = ordered.groupby("machine").ts.diff().dt.total_seconds()
+    valid = gaps.where((gaps > 0) & (gaps <= INTERVAL_THRESHOLD_SECONDS))
+    return valid.groupby(ordered.machine).median().fillna(0.0)
+
+
+def duration_seconds(episode, intervals):
+    span = episode.ts.iloc[-1] - episode.ts.iloc[0]
+    return round(span.total_seconds() + intervals.loc[episode.machine.iloc[0]])
 
 
 def make_alarm_table(df: pd.DataFrame) -> pd.DataFrame:
     rows = []
 
-    alarm_rows = df[df["f_pt"] | df["f_ew"]]
-
-    for e in episodes(alarm_rows):
+    intervals = sample_intervals(df)
+    for e in episodes(df, by_context=True):
         channel = "+".join(
             c
             for c, flag in [
@@ -35,18 +53,19 @@ def make_alarm_table(df: pd.DataFrame) -> pd.DataFrame:
             if flag
         )
 
-        tool = int(e["tool"].mode().iat[0])
-        band = int(e["band"].mode().iat[0])
+        tool = int(e["tool"].iat[0])
+        band = int(e["band"].iat[0])
         expected = float(e["ms"].median())
         max_z = float(e["zload"].abs().max())
-        duration = float((e["ts"].iloc[-1] - e["ts"].iloc[0]).total_seconds() + 5.5)
+        duration = duration_seconds(e, intervals)
         direction = "높음" if float(e["zload"].mean()) > 0 else "낮음"
 
         rows.append(
             {
+                "machine": e.machine.iloc[0],
                 "시작": e["ts"].iloc[0],
                 "종료": e["ts"].iloc[-1],
-                "지속초": round(duration),
+                "지속초": duration,
                 "채널": channel,
                 "공구": f"T{tool:02d}",
                 "RPM대역": f"{band}k",
@@ -72,6 +91,7 @@ def make_alarm_table(df: pd.DataFrame) -> pd.DataFrame:
         "실측",
         "최대z",
         "설명",
+        "machine",
     ]
     return pd.DataFrame(rows, columns=columns)
 
@@ -86,6 +106,7 @@ def make_novel_table(df: pd.DataFrame) -> pd.DataFrame:
 
         rows.append(
             {
+                "machine": e.machine.iloc[0],
                 "시작": e["ts"].iloc[0],
                 "종료": e["ts"].iloc[-1],
                 "사이클수": len(e),
@@ -95,33 +116,31 @@ def make_novel_table(df: pd.DataFrame) -> pd.DataFrame:
 
     return pd.DataFrame(
         rows,
-        columns=["시작", "종료", "사이클수", "조건"],
+        columns=["시작", "종료", "사이클수", "조건", "machine"],
     )
 
 
 def make_event_table(df_all: pd.DataFrame) -> pd.DataFrame:
     rows = []
 
-    event_rows = df_all[(df_all["status"] == "STATUS_ERROR") | (df_all["emg"] != 0)]
+    intervals = sample_intervals(df_all)
+    # 두 신호가 동시에 발생한 표본은 두 독립적인 사건에 모두 포함한다.
+    for event_type, mask in (
+        ("설비 알람(ERROR)", df_all.status.eq("STATUS_ERROR")),
+        ("비상신호(EMG)", df_all.emg.eq(1)),
+    ):
+        for e in episodes(df_all.loc[mask], gap=120):
+            rows.append(
+                {
+                    "시각": e.ts.iloc[0],
+                    "유형": event_type,
+                    "지속초": duration_seconds(e, intervals),
+                    "machine": e.machine.iloc[0],
+                }
+            )
 
-    for e in episodes(event_rows, gap=120):
-        event_type = (
-            "설비 알람(ERROR)"
-            if (e["status"] == "STATUS_ERROR").any()
-            else "비상신호(EMG)"
-        )
-
-        rows.append(
-            {
-                "시각": e["ts"].iloc[0],
-                "유형": event_type,
-                "지속초": round(
-                    (e["ts"].iloc[-1] - e["ts"].iloc[0]).total_seconds() + 5.5
-                ),
-            }
-        )
-
-    return pd.DataFrame(rows, columns=["시각", "유형", "지속초"])
+    result = pd.DataFrame(rows, columns=["시각", "유형", "지속초", "machine"])
+    return result.sort_values("시각", kind="stable", ignore_index=True)
 
 
 def make_daily_table(

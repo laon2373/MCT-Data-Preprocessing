@@ -40,7 +40,9 @@ def prepare_clean_data(df):
     clean_df["z_axis_mm"] = clean_df["z_axis"] / 10000
 
     # 상태 Flag
-    clean_df["is_alarm"] = clean_df["alarm"].ne(0)
+    # 결측은 판단 불가로 남기며 그 자체로 설비 이벤트를 발생시키지 않는다.
+    clean_df["is_alarm_missing"] = clean_df["alarm"].isna()
+    clean_df["is_alarm"] = ~clean_df["is_alarm_missing"] & clean_df["alarm"].ne(0)
 
     clean_df["is_emergency"] = clean_df["emergency"].eq(1)
 

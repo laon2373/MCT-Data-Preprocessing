@@ -1,10 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-M2* vs XGBoost 최종 비교 화면
-- 공통 전처리 적용 후 생성한 비교 결과 CSV를 읽어서 표시
-- 실제 고장 라벨이 없으므로 실제 로그 결과는 '알람/탐지 후보'로 표현
-"""
-
 import pandas as pd
 import streamlit as st
 
@@ -14,429 +7,150 @@ except ImportError:
     go = None
 
 
-from backend.config import PROJECT_ROOT
+from backend import config as cfg
+from backend.services.experiment import settings
+from frontend.theme import NOBAR, T, kpi_row, style
 
-RESULT_DIR = PROJECT_ROOT / "reports" / "model_comparison"
-
-T = {
-    "blue": "#3987e5",
-    "orange": "#d95926",
-    "aqua": "#199e70",
-    "yellow": "#c98500",
-    "critical": "#d03b3b",
-    "good": "#0ca30c",
-    "ink": "#ffffff",
-    "ink2": "#c3c2b7",
-    "muted": "#898781",
-    "grid": "#232322",
-    "axis": "#383835",
-    "surface": "#1a1a19",
+NAMES = {
+    "M2": "M2*",
+    "Logistic": "Logistic Regression",
+    "RF": "Random Forest",
+    "GlobalIF": "Global Isolation Forest",
+    "ContextIF": "Context Isolation Forest",
 }
 
-FONT = '"Malgun Gothic", "Segoe UI", system-ui, sans-serif'
-NOBAR = {"displayModeBar": False}
+
+def rows(folder, split, filename):
+    table = pd.read_csv(folder / filename)
+    data = table.loc[table.split.eq(split) & table.unit.eq("window")].copy()
+    if (
+        data.empty
+        or data.duplicated(
+            ["model"] + (["kind"] if filename == "by_type.csv" else [])
+        ).any()
+    ):
+        raise ValueError("평가 행 누락 또는 중복")
+    return data
 
 
-def _kpi_row(items):
-    tiles = []
-    for it in items:
-        dot = (
-            f'<span style="display:inline-block;width:11px;height:11px;'
-            f'border-radius:50%;background:{it["dot"]};margin-right:7px;"></span>'
-            if it.get("dot")
-            else ""
+def render_model_results(model):
+    st.markdown("##### 독립 합성 실험 · 기본 Test")
+    try:
+        data = rows(cfg.RUN_DIR, "test", "metrics.csv").set_index("model")
+        st.dataframe(
+            data.loc[
+                [model], ["supported", "total", "coverage", "f1", "overall_recall"]
+            ]
         )
-        unit = (
-            f'<span style="font-size:.95rem;font-weight:500;color:{T["ink2"]};">'
-            f"{it['unit']}</span>"
-            if it.get("unit")
-            else ""
+        st.caption(
+            "F1은 분석 가능 Window 기준이며 overall_recall은 전체 양성 중 탐지 비율입니다."
         )
-        sub = (
-            f'<div style="font-size:.74rem;color:{T["muted"]};margin-top:5px;">'
-            f"{it['sub']}</div>"
-            if it.get("sub")
-            else ""
-        )
-        tiles.append(
-            f'<div style="flex:1 1 0;min-width:135px;background:{T["surface"]};'
-            "border:1px solid rgba(255,255,255,.08);border-radius:12px;"
-            'padding:12px 14px 10px;">'
-            f'<div style="font-size:.79rem;color:{T["ink2"]};margin-bottom:5px;">'
-            f"{it['label']}</div>"
-            f'<div style="font-size:1.55rem;font-weight:600;color:{T["ink"]};'
-            f'line-height:1.15;">{dot}{it["value"]} {unit}</div>{sub}</div>'
-        )
-    st.markdown(
-        '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">'
-        + "".join(tiles)
-        + "</div>",
-        unsafe_allow_html=True,
+    except (KeyError, ValueError, OSError):
+        st.info("Test 결과를 읽을 수 없습니다. " + cfg.GUIDE)
+
+
+def render_split(folder, split):
+    guide = (
+        f"python -m backend.training.stress --run {cfg.RUN_DIR.name}"
+        if split == "stress"
+        else cfg.GUIDE
     )
-
-
-def _style(fig, height=340):
-    fig.update_layout(
-        height=height,
-        margin=dict(l=8, r=12, t=40, b=8),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family=FONT, size=12, color=T["ink2"]),
-        legend=dict(
-            orientation="h",
-            x=1,
-            xanchor="right",
-            y=1.02,
-            yanchor="bottom",
-            bgcolor="rgba(0,0,0,0)",
-        ),
-    )
-    fig.update_xaxes(gridcolor=T["grid"], linecolor=T["axis"], zeroline=False)
-    fig.update_yaxes(gridcolor=T["grid"], linecolor=T["axis"], zeroline=False)
-    return fig
-
-
-@st.cache_data(show_spinner=False)
-def _load_results():
-    summary_path = RESULT_DIR / "comparison_summary_common.csv"
-    detail_path = RESULT_DIR / "comparison_calibrated_p99_common.csv"
-    synthetic_path = RESULT_DIR / "synthetic_same_scenario_comparison.csv"
-
-    missing = [p for p in [summary_path, detail_path, synthetic_path] if not p.exists()]
-    if missing:
-        raise FileNotFoundError(
-            "필요한 비교 결과 파일이 없습니다:\n" + "\n".join(str(p) for p in missing)
+    try:
+        scores = rows(folder, split, "metrics.csv").set_index("model")
+        if split == "stress" and "XGBoost" in scores.index:
+            xgb = scores.loc["XGBoost"]
+            st.info(
+                f"XGBoost 독립 강건성 평가 · F1 {xgb.f1:.4f} · 전체 양성 {xgb.positives:.0f}개 중 {xgb.hits:.0f}개 탐지"
+            )
+        if go:
+            fig = go.Figure()
+            view = st.segmented_control(
+                "지표",
+                ["분류 성능", "분석 범위"],
+                default="분류 성능",
+                key=f"metric_{split}",
+                label_visibility="collapsed",
+            )
+            measures = [
+                ("precision", "Precision", "blue"),
+                ("recall", "Recall", "warn"),
+                ("f1", "F1", "aqua"),
+            ]
+            if view == "분석 범위":
+                measures = [
+                    ("coverage", "분석 가능 비율", "blue"),
+                    ("overall_recall", "전체 양성 탐지율", "aqua"),
+                ]
+            for col, label, color in measures:
+                fig.add_bar(
+                    x=scores.index, y=scores[col], name=label, marker_color=T[color]
+                )
+            fig.update_yaxes(tickformat=".0%", range=[0, 1.08])
+            fig.update_layout(bargap=0.28, bargroupgap=0.12)
+            st.plotly_chart(style(fig, 360), config=NOBAR, key=f"comparison_{split}")
+        first = ["precision", "recall", "f1", "coverage", "overall_recall"]
+        st.dataframe(
+            scores.rename(index=NAMES),
+            width="stretch",
+            column_order=first + [col for col in scores if col not in first],
+            column_config={
+                col: st.column_config.NumberColumn(col, format="%.4f") for col in first
+            },
         )
-
-    summary = pd.read_csv(summary_path)
-    detail = pd.read_csv(detail_path)
-    synthetic = pd.read_csv(synthetic_path)
-
-    return summary, detail, synthetic
+        st.markdown("##### 이상 유형별 탐지")
+        types = rows(folder, split, "by_type.csv")
+        st.caption(
+            "positive_supported가 0이면 해당 유형은 전부 분석 대상에서 제외되었습니다. 지연은 탐지된 이벤트 기준입니다."
+        )
+        st.dataframe(types.replace({"model": NAMES}), hide_index=True, width="stretch")
+    except (KeyError, ValueError, OSError):
+        st.warning(f"{split} 평가 파일을 확인하세요. {guide}")
 
 
 def render_comparison_view():
-    st.markdown("##### 모델 비교")
-    st.caption(
-        "비지도학습 M2*와 지도학습 XGBoost를 공통 전처리 기준으로 비교합니다. "
-        "실제 로그에는 고장 정답 라벨이 없으므로 아래 결과는 정확도 비교가 아니라 "
-        "두 모델이 어떤 구간에 서로 다르게 반응했는지를 확인하는 화면입니다."
-    )
-
-    st.markdown(
-        f"""
-<div style="
-    display:grid;
-    grid-template-columns:repeat(3,minmax(0,1fr));
-    gap:12px;
-    margin:.8rem 0 1rem;
-">
-  <div style="background:{T["surface"]};border:1px solid rgba(255,255,255,.08);
-              border-radius:12px;padding:14px 16px;">
-    <div style="font-size:.76rem;color:{T["muted"]};margin-bottom:5px;">M2*</div>
-    <div style="font-size:1rem;font-weight:700;color:{T["ink"]};">정상 기준 이탈 감시</div>
-    <div style="font-size:.78rem;color:{T["ink2"]};margin-top:6px;line-height:1.5;">
-      정상 운전조건에서 벗어나는 변화와 지속성을 중심으로 봅니다.
-    </div>
-  </div>
-  <div style="background:{T["surface"]};border:1px solid rgba(255,255,255,.08);
-              border-radius:12px;padding:14px 16px;">
-    <div style="font-size:.76rem;color:{T["muted"]};margin-bottom:5px;">XGBoost</div>
-    <div style="font-size:1rem;font-weight:700;color:{T["ink"]};">학습 패턴 유사도 분석</div>
-    <div style="font-size:.78rem;color:{T["ink2"]};margin-top:6px;line-height:1.5;">
-      학습한 가상 이상 패턴과 유사한 1분 절삭 Window를 찾습니다.
-    </div>
-  </div>
-  <div style="background:{T["surface"]};border:1px solid rgba(255,255,255,.08);
-              border-radius:12px;padding:14px 16px;">
-    <div style="font-size:.76rem;color:{T["muted"]};margin-bottom:5px;">해석 기준</div>
-    <div style="font-size:1rem;font-weight:700;color:{T["ink"]};">많이 탐지 = 더 정확함 아님</div>
-    <div style="font-size:.78rem;color:{T["ink2"]};margin-top:6px;line-height:1.5;">
-      실제 고장 라벨이 없어 Precision·Recall 같은 현장 정확도는 계산할 수 없습니다.
-    </div>
-  </div>
-</div>
-""",
-        unsafe_allow_html=True,
-    )
 
     try:
-        summary, detail, synthetic = _load_results()
-    except Exception as exc:
-        st.error(f"비교 결과를 불러오지 못했습니다: {exc}")
-        return
-
-    # --------------------------------------------------
-    # 1. 실제 시험 로그 비교
-    # --------------------------------------------------
-    p99 = summary[
-        summary["비교 기준"].astype(str).str.contains("calibration P99", na=False)
-    ]
-
-    if p99.empty:
-        p99 = summary.iloc[[0]]
-
-    row = p99.iloc[0]
-
-    xgb_ep = int(row["XGBoost Episode"])
-    m2_ep = int(row["M2* Episode"])
-    xgb_overlap = int(row["XGBoost 중 겹침"])
-    m2_overlap = int(row["M2* 중 겹침"])
-    threshold = float(row["XGBoost 기준"])
-
-    _kpi_row(
-        [
-            {
-                "label": "XGBoost 고득점 Episode",
-                "value": f"{xgb_ep}",
-                "unit": "건",
-                "dot": T["blue"],
-                "sub": f"5/22–5/31 · calibration P99 {threshold:.6f}",
-            },
-            {
-                "label": "M2* 알람",
-                "value": f"{m2_ep}",
-                "unit": "건",
-                "dot": T["aqua"],
-                "sub": "5/22–5/31 시험기간",
-            },
-            {
-                "label": "XGBoost 중 M2*와 겹침",
-                "value": f"{xgb_overlap}",
-                "unit": "건",
-                "sub": "같은 공구 · ±90초 후보",
-            },
-            {
-                "label": "M2* 중 XGBoost와 겹침",
-                "value": f"{m2_overlap}",
-                "unit": "건",
-                "sub": "같은 공구 · ±90초 후보",
-            },
-        ]
-    )
-
-    with st.container(border=True):
-        st.markdown("##### 실제 로그 반응 비교")
-        st.caption(
-            "동일 시험기간에서 XGBoost와 M2*가 어느 구간에 반응했는지를 비교합니다. "
-            "반응 후보의 수는 모델의 우열이나 실제 고장 적중 수를 의미하지 않습니다."
-        )
-
-        comparison_labels = {
-            "XGBoost만 탐지": "XGBoost 추가 반응 후보",
-            "둘 다 탐지": "두 모델 공통 반응 후보",
-            "M2*만 탐지": "M2* 추가 반응 후보",
-        }
-
-        counts = detail["comparison"].value_counts()
-
-        count_df = pd.DataFrame(
+        config, selection = settings()
+        winners = selection["winners"]
+        validation = rows(cfg.RUN_DIR, "validation", "metrics.csv").set_index("model")
+        kpi_row(
             [
-                {
-                    "구분": comparison_labels["XGBoost만 탐지"],
-                    "매칭 행 수": int(counts.get("XGBoost만 탐지", 0)),
-                },
-                {
-                    "구분": comparison_labels["둘 다 탐지"],
-                    "매칭 행 수": int(counts.get("둘 다 탐지", 0)),
-                },
-                {
-                    "구분": comparison_labels["M2*만 탐지"],
-                    "매칭 행 수": int(counts.get("M2*만 탐지", 0)),
-                },
+                dict(
+                    label=label,
+                    value=NAMES.get(winners[group], winners[group]),
+                    sub=f"Validation F1 {validation.loc[winners[group], 'f1']:.4f}",
+                    dot=T["aqua"] if group == "unsupervised" else T["blue"],
+                )
+                for group, label in [
+                    ("unsupervised", "Validation 비지도 선정"),
+                    ("supervised", "Validation 지도 선정"),
+                ]
             ]
         )
-
-        c1, c2 = st.columns([1.15, 1])
-
-        with c1:
-            if go is not None:
-                fig = go.Figure(
-                    go.Bar(
-                        x=count_df["구분"],
-                        y=count_df["매칭 행 수"],
-                        marker_color=[
-                            T["blue"],
-                            T["yellow"],
-                            T["aqua"],
-                        ],
-                        text=count_df["매칭 행 수"],
-                        textposition="outside",
-                        hovertemplate="%{x}<br>%{y}행<extra></extra>",
-                    )
-                )
-                fig.update_yaxes(rangemode="tozero", title="매칭 행 수")
-                st.plotly_chart(
-                    _style(fig, 300),
-                    width="stretch",
-                    config=NOBAR,
-                )
-            else:
-                st.dataframe(count_df, width="stretch", hide_index=True)
-
-        with c2:
-            tool_col = "tool" if "tool" in detail.columns else None
-
-            if tool_col:
-                tool_table = (
-                    detail.groupby(["comparison", tool_col])
-                    .size()
-                    .reset_index(name="건수")
-                    .rename(
-                        columns={
-                            "comparison": "구분",
-                            tool_col: "공구",
-                        }
-                    )
-                )
-                tool_table["구분"] = tool_table["구분"].replace(comparison_labels)
-                tool_table["공구"] = tool_table["공구"].map(
-                    lambda x: f"Tool {int(x)}" if pd.notna(x) else "-"
-                )
-                st.dataframe(
-                    tool_table,
-                    width="stretch",
-                    hide_index=True,
-                )
-
         st.caption(
-            "※ '두 모델 공통 반응 후보'의 막대는 매칭 행 수입니다. "
-            "한 M2* 알람이 여러 XGBoost Episode와 겹칠 수 있으므로 고유 건수와 다를 수 있습니다. "
-            f"고유 겹침은 XGBoost {xgb_overlap}건 / M2* {m2_overlap}건입니다."
+            f"Seed {config['seed']} · Train / Validation / Test 반복 {config['cycles']} · Validation F1 중심 선정, 동률 시 설명 가능성 등 고려"
         )
-
-    # --------------------------------------------------
-    # 2. 동일 합성 이상 비교
-    # --------------------------------------------------
-    with st.container(border=True):
-        st.markdown("##### 모델 개발용 동일 합성 이상 실험")
-        st.caption(
-            "공통 전처리 후 같은 seed와 같은 주입 위치에서 비교한 모델 개발용 실험입니다. "
-            "실제 설비 고장 성능이나 현장 정확도를 의미하지 않습니다."
-        )
-
-        syn = synthetic.copy()
-
-        m2_rate_col = "M2*_탐지율"
-        xgb_rate_col = "XGBoost_탐지율_분석가능기준"
-
-        if (
-            go is not None
-            and m2_rate_col in syn.columns
-            and xgb_rate_col in syn.columns
-        ):
-            fig = go.Figure()
-            fig.add_trace(
-                go.Bar(
-                    x=syn["이상 유형"],
-                    y=syn[m2_rate_col],
-                    name="M2*",
-                    marker_color=T["aqua"],
-                    hovertemplate="%{x}<br>M2* %{y:.1f}%<extra></extra>",
-                )
-            )
-            fig.add_trace(
-                go.Bar(
-                    x=syn["이상 유형"],
-                    y=syn[xgb_rate_col],
-                    name="XGBoost",
-                    marker_color=T["blue"],
-                    hovertemplate="%{x}<br>XGBoost %{y:.1f}%<extra></extra>",
-                )
-            )
-            fig.update_layout(barmode="group")
-            fig.update_yaxes(range=[0, 110], title="탐지율 (%)")
-            st.plotly_chart(
-                _style(fig, 330),
-                width="stretch",
-                config=NOBAR,
-            )
-
-        cols = [
-            "이상 유형",
-            "M2*_탐지n",
-            "M2*_탐지율",
-            "M2*_평균탐지초",
-            "XGBoost_분석가능n",
-            "XGBoost_분석불가n",
-            "XGBoost_탐지n",
-            "XGBoost_탐지율_분석가능기준",
-            "XGBoost_평균탐지초",
-        ]
-        cols = [c for c in cols if c in syn.columns]
-
-        display = syn[cols].copy()
-        display = display.rename(
-            columns={
-                "M2*_탐지n": "M2* 탐지",
-                "M2*_탐지율": "M2* 탐지율(%)",
-                "M2*_평균탐지초": "M2* 평균 탐지(초)",
-                "XGBoost_분석가능n": "XGB 분석 가능",
-                "XGBoost_분석불가n": "XGB 분석 불가",
-                "XGBoost_탐지n": "XGB 탐지",
-                "XGBoost_탐지율_분석가능기준": "XGB 탐지율(%)",
-                "XGBoost_평균탐지초": "XGB 평균 탐지(초)",
-            }
-        )
-
-        st.dataframe(
-            display,
-            width="stretch",
-            hide_index=True,
-        )
-
-        st.caption(
-            "평균 탐지시간은 M2*가 cycle 단위, XGBoost가 1분 Window 단위이므로 "
-            "절대적인 속도 우열로 직접 비교하지 않습니다."
-        )
-
-    # --------------------------------------------------
-    # 3. 최종 해석
-    # --------------------------------------------------
-    with st.container(border=True):
-        st.markdown("##### 현재 데이터 기준 활용 제안")
-
-        st.markdown(
-            f"""
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:.6rem;">
-  <div style="background:{T["surface"]};border:1px solid rgba(25,158,112,.42);
-              border-radius:12px;padding:16px 18px;">
-    <div style="font-size:.78rem;color:{T["aqua"]};font-weight:700;margin-bottom:5px;">
-      MAIN ANALYSIS
-    </div>
-    <div style="font-size:1.05rem;font-weight:800;color:{T["ink"]};margin-bottom:9px;">
-      비지도학습 M2*
-    </div>
-    <div style="color:{T["ink2"]};font-size:.84rem;line-height:1.75;">
-      • 정상 운전조건에서 얼마나 벗어났는지 지속적으로 감시<br>
-      • 합성 공구 파손형 88.3%, 지속 과부하·완만한 저하 100%<br>
-      • 시험 로그 알람 후보 빈도 1.4건/일<br>
-      • 학습하지 않은 형태도 정상 기준 이탈 관점으로 확인
-    </div>
-  </div>
-
-  <div style="background:{T["surface"]};border:1px solid rgba(57,135,229,.42);
-              border-radius:12px;padding:16px 18px;">
-    <div style="font-size:.78rem;color:{T["blue"]};font-weight:700;margin-bottom:5px;">
-      SUPPORT ANALYSIS
-    </div>
-    <div style="font-size:1.05rem;font-weight:800;color:{T["ink"]};margin-bottom:9px;">
-      지도학습 XGBoost
-    </div>
-    <div style="color:{T["ink2"]};font-size:.84rem;line-height:1.75;">
-      • 학습한 가상 이상 패턴과의 유사도를 1분 Window 단위로 분석<br>
-      • 지속 과부하 100%, 완만한 저하 98.2% (분석 가능 구간 기준)<br>
-      • 합성 공구 파손형은 9.4%로 상대적으로 약함<br>
-      • Feature Contribution으로 높은 점수의 판단 근거 확인
-    </div>
-  </div>
-</div>
-""",
-            unsafe_allow_html=True,
-        )
-
-        st.info(
-            "현재 데이터와 모델 개발 실험을 기준으로는 M2*를 주 분석 방식, "
-            "XGBoost를 학습된 이상 패턴 및 Feature 해석을 위한 보조 분석 방식으로 제안합니다. "
-            "실제 고장 라벨이 확보되면 두 모델의 현장 성능을 다시 검증해야 합니다."
-        )
+    except (KeyError, TypeError, ValueError, OSError):
+        st.warning(cfg.GUIDE)
+    st.write(
+        "같은 1분 Window에서 주입 표본이 하나라도 있으면 양성입니다. "
+        "F1은 각 모델의 분석 가능 범위에서 계산합니다. coverage는 전체 중 분석 가능 비율, "
+        "overall_recall은 제외된 양성까지 포함한 전체 양성 중 탐지 비율입니다."
+    )
+    for tab, split in zip(
+        st.tabs(["Validation", "Test", "Stress Test · 강건성"]),
+        ("validation", "test", "stress"),
+    ):
+        with tab:
+            render_split(cfg.STRESS if split == "stress" else cfg.RUN_DIR, split)
+    st.markdown("##### 서비스에서 두 모델을 사용하는 이유")
+    st.write(
+        "M2*는 정상 학습 자료만으로 부하 이탈과 지속 시간을 설명합니다. XGBoost는 합성 이상 패턴에 점수를 매기고 주요 변수를 보여줍니다. 두 기능은 Validation에서 선정한 모델과 별도로 제공합니다."
+    )
+    st.markdown("""##### 모델별 강점과 한계
+- SPC는 관리 기준이 단순하지만 복합 변화를 놓칠 수 있습니다. PCA는 센서 간 관계를 요약하며 선형 관계에 의존합니다.
+- Global IF는 전체 분포에서 드문 패턴을 찾지만 조건별 차이를 놓칠 수 있습니다. Context IF는 조건별 비교가 가능하며 조건별 정상 표본이 필요합니다.
+- M2*는 급격한 RPM 변화를 transient로 분류해 판정에서 제외할 수 있습니다.
+- Logistic Regression은 계수 해석이 쉽지만 비선형 표현이 제한됩니다. Random Forest와 XGBoost는 변수 간 상호작용을 학습하지만 주입 패턴에 과적합할 수 있습니다.
+- 지도 모델은 정상 기준이 없는 공구를 지원하지 않습니다. 합성 평가 결과는 실제 고장 예측 정확도를 보장하지 않습니다.
+""")

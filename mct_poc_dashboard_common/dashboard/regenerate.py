@@ -31,6 +31,7 @@ raw.columns = [
 ]
 
 required = [
+    "machine",
     "timestamp",
     "status",
     "current_tool",
@@ -100,7 +101,7 @@ else:
     df["alarm"] = 0
 
 df = (
-    df
+    core.order_measurements(df)
     .dropna(
         subset=[
             "ts",
@@ -113,7 +114,6 @@ df = (
             "status",
         ]
     )
-    .sort_values("ts")
     .reset_index(drop=True)
 )
 
@@ -143,6 +143,7 @@ cutting_mask = (
 # M2* 학습/이상탐지에만 사용할 데이터
 # 원본 index를 유지해야 나중에 결과를 전체 데이터에 다시 붙일 수 있음
 df_model = df[cutting_mask].copy()
+df.drop(columns="_sample_no", inplace=True)
 
 print(
     f"실제 절삭 데이터 필터링: "
