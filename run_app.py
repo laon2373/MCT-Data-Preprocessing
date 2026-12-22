@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 MCT 예지보전 PoC 통합 실행기
 
@@ -6,49 +5,51 @@ MCT 예지보전 PoC 통합 실행기
     python run_app.py
 
 한 번의 명령으로:
-1) XGBoost FastAPI (127.0.0.1:8000)
+1) 통합 FastAPI (127.0.0.1:8000)
 2) 통합 Streamlit 대시보드 (기본 8501)
 
 를 함께 실행한다.
 
-M2* 월간 ZIP 분석은 Streamlit 내부 batch pipeline을 사용하고,
-XGBoost 분석은 FastAPI /predict를 사용한다.
+M2*와 XGBoost 모두 로컬 FastAPI를 사용한다.
 """
 
 from __future__ import annotations
 
-import signal
+import json
+import os
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
+import uuid
 
+from backend.config import API_HOST, API_PORT, PROJECT_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-STREAMLIT_APP = (
-    PROJECT_ROOT
-    / "mct_poc_dashboard_common"
-    / "dashboard"
-    / "streamlit_integrated.py"
-)
-
-API_MODULE = "api.main:app"
-API_HOST = "127.0.0.1"
-API_PORT = 8000
+STREAMLIT_APP = PROJECT_ROOT / "frontend" / "app.py"
+API_MODULE = "backend.api.main:app"
 API_HEALTH = f"http://{API_HOST}:{API_PORT}/health"
 
 
-def wait_for_api(timeout_sec: float = 30.0) -> bool:
+def wait_for_api(proc, instance, timeout_sec: float = 60.0) -> bool:
     """FastAPI가 실제 요청을 받을 수 있을 때까지 잠시 기다린다."""
     deadline = time.time() + timeout_sec
 
     while time.time() < deadline:
+        if proc.poll() is not None:
+            return False
         try:
-            with urllib.request.urlopen(API_HEALTH, timeout=1.0) as response:
+            with urllib.request.urlopen(API_HEALTH, timeout=20) as response:
                 if 200 <= response.status < 300:
-                    return True
+                    info = json.load(response)
+                    return (
+                        info.get("status") == "ok" and info.get("instance") == instance
+                    )
+        except urllib.error.HTTPError as error:
+            if error.code == 503:
+                info = json.load(error)
+                raise RuntimeError(f"{info['models']} {info['message']}") from error
+            raise
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             pass
 
@@ -76,11 +77,12 @@ def main():
         )
 
     print("=" * 68)
-    print("MCT 3호 예지보전 PoC")
+    print("합성 MCT 예지보전 PoC")
     print("=" * 68)
-    print("1. XGBoost FastAPI 시작")
+    print("1. 통합 FastAPI 시작")
     print(f"   {API_HEALTH}")
 
+    instance = uuid.uuid4().hex
     api_proc = subprocess.Popen(
         [
             sys.executable,
@@ -93,12 +95,13 @@ def main():
             str(API_PORT),
         ],
         cwd=PROJECT_ROOT,
+        env={**os.environ, "MCT_API_INSTANCE": instance},
     )
 
     streamlit_proc = None
 
     try:
-        if not wait_for_api():
+        if not wait_for_api(api_proc, instance):
             terminate_process(api_proc)
             raise RuntimeError(
                 "FastAPI가 30초 안에 시작되지 않았습니다. "
@@ -120,6 +123,8 @@ def main():
                 "streamlit",
                 "run",
                 str(STREAMLIT_APP),
+                "--server.address",
+                API_HOST,
             ],
             cwd=PROJECT_ROOT,
         )
@@ -128,9 +133,7 @@ def main():
         return_code = streamlit_proc.wait()
 
         if return_code != 0:
-            raise RuntimeError(
-                f"Streamlit이 종료 코드 {return_code}로 종료되었습니다."
-            )
+            raise RuntimeError(f"Streamlit이 종료 코드 {return_code}로 종료되었습니다.")
 
     except KeyboardInterrupt:
         print("\n서비스를 종료합니다.")
