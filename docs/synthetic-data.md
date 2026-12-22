@@ -1,10 +1,10 @@
 # 독립 합성 데이터 생성 및 검증
 
-[데이터 계약](data-requirements.md) · [Phase 1 위험 분석](risks.md)
+[데이터 계약](data-requirements.md)
 
 ## 실행
 
-프로젝트 루트에서 Python 3.12로 실행한다. Windows에서는 python 대신 py -3.12 또는 기존 검증 환경의 .venv-phase1/Scripts/python.exe를 사용할 수 있다.
+프로젝트 루트에서 Python 3.12로 실행한다. Windows에서는 python 대신 py -3.12 또는 README 가상환경의 .venv/Scripts/python.exe를 사용할 수 있다.
 
 ~~~bash
 python scripts/generate_synthetic_data.py

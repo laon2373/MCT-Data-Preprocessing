@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -48,7 +49,7 @@ def require_model(name):
 
 
 @app.post("/predict/m2")
-def predict_m2(file: UploadFile = File(...)):
+def predict_m2(file: Annotated[UploadFile, File()]):
     """
     .log / .zip을 받아 M2* batch 분석을 수행한다.
 
@@ -115,7 +116,7 @@ def predict_m2(file: UploadFile = File(...)):
 
 
 @app.post("/predict")
-def predict_log(file: UploadFile = File(...)):
+def predict_log(file: Annotated[UploadFile, File()]):
 
     # -----------------------------------------------------
     # 1. 파일 확인

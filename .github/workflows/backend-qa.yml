@@ -21,7 +21,7 @@ jobs:
             /requirements-qa.txt
             /backend/
             /tests/
-            /docs/phase4.md
+            /docs/experiment-plan.md
             /scripts/train_synthetic_models.py
             /scripts/report_coverage.py
 

@@ -1,5 +1,6 @@
 import hashlib
 import time
+from zipfile import BadZipFile
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -75,7 +76,14 @@ def render_m2_view():
                     st.error("M2* 분석 시간이 초과되었습니다.")
                     return
 
-                except Exception as exc:
+                except (
+                    requests.RequestException,
+                    RuntimeError,
+                    ValueError,
+                    KeyError,
+                    OSError,
+                    BadZipFile,
+                ) as exc:
                     st.error(f"M2* 분석 실패 · {exc}")
                     return
 
@@ -129,13 +137,13 @@ def render_m2_view():
     counts = df.analysis_status.value_counts()
     kpi_row(
         [
-            dict(
-                label=name,
-                value=f"{counts.get(name, 0):,}",
-                unit="건",
-                dot=color,
-                sub=detail,
-            )
+            {
+                "label": name,
+                "value": f"{counts.get(name, 0):,}",
+                "unit": "건",
+                "dot": color,
+                "sub": detail,
+            }
             for name, color, detail in [
                 ("정상", STATES["정상"], "등록 조건 내 정상 판정"),
                 ("이상", STATES["이상"], f"알람 {len(alarms):,}건"),
@@ -216,7 +224,7 @@ def render_m2_view():
                 go.Scatter(
                     x=sd.ts,
                     y=(sd.ms + meta["thr_z"] * sd.ss),
-                    line=dict(width=0),
+                    line={"width": 0},
                     showlegend=False,
                     hoverinfo="skip",
                 ),
@@ -229,7 +237,7 @@ def render_m2_view():
                     y=(sd.ms - meta["thr_z"] * sd.ss).clip(lower=0),
                     fill="tonexty",
                     fillcolor=T["band"],
-                    line=dict(width=0),
+                    line={"width": 0},
                     name="기대 범위",
                     hoverinfo="skip",
                 ),
@@ -241,7 +249,7 @@ def render_m2_view():
                 x=w.ts,
                 y=w.sload,
                 name="부하",
-                line=dict(color=T["blue"], width=2, shape="spline", smoothing=0.4),
+                line={"color": T["blue"], "width": 2, "shape": "spline", "smoothing": 0.4},
                 hovertemplate="부하 %{y:.0f}%<extra></extra>",
             ),
             1,
@@ -255,12 +263,12 @@ def render_m2_view():
                     y=tr_.sload,
                     mode="markers",
                     name="RPM 과도 상태",
-                    marker=dict(
-                        color=T["yellow"],
-                        size=7,
-                        symbol="diamond",
-                        line=dict(color="#0d0d0d", width=1),
-                    ),
+                    marker={
+                        "color": T["yellow"],
+                        "size": 7,
+                        "symbol": "diamond",
+                        "line": {"color": "#0d0d0d", "width": 1},
+                    },
                     hovertemplate="RPM 과도 상태 %{y:.0f}%<extra></extra>",
                 ),
                 1,
@@ -271,7 +279,7 @@ def render_m2_view():
                 x=w.ts,
                 y=w.rpm,
                 name="실제 rpm",
-                line=dict(color=T["aqua"], width=2),
+                line={"color": T["aqua"], "width": 2},
                 hovertemplate="실제 %{y:,.0f} rpm<extra></extra>",
             ),
             2,
@@ -282,7 +290,7 @@ def render_m2_view():
                 x=w.ts,
                 y=w.srate,
                 name="지령 rpm",
-                line=dict(color=T["muted"], width=1.2, dash="dot"),
+                line={"color": T["muted"], "width": 1.2, "dash": "dot"},
                 hovertemplate="지령 %{y:,.0f} rpm<extra></extra>",
             ),
             2,
@@ -347,23 +355,23 @@ def render_m2_view():
                 label = STATE_KR[cur.state][0]
                 kpi_row(
                     [
-                        dict(
-                            label=label,
-                            value=cur.analysis_status,
-                            dot=STATES[cur.analysis_status],
-                            small=True,
-                        ),
-                        dict(label="현재 공구", value=f"T{int(cur.tool):02d}"),
-                        dict(
-                            label="스핀들 회전수", value=f"{cur.rpm:,.0f}", unit="rpm"
-                        ),
-                        dict(label="스핀들 부하", value=f"{cur.sload:.0f}", unit="%"),
-                        dict(
-                            label="금일 가동률",
-                            value=f"{run_pct:.1f}",
-                            unit="%",
-                            sub="선택일 측정 기준",
-                        ),
+                        {
+                            "label": label,
+                            "value": cur.analysis_status,
+                            "dot": STATES[cur.analysis_status],
+                            "small": True,
+                        },
+                        {"label": "현재 공구", "value": f"T{int(cur.tool):02d}"},
+                        {
+                            "label": "스핀들 회전수", "value": f"{cur.rpm:,.0f}", "unit": "rpm"
+                        },
+                        {"label": "스핀들 부하", "value": f"{cur.sload:.0f}", "unit": "%"},
+                        {
+                            "label": "금일 가동률",
+                            "value": f"{run_pct:.1f}",
+                            "unit": "%",
+                            "sub": "선택일 측정 기준",
+                        },
                     ]
                 )
                 st.plotly_chart(
@@ -403,7 +411,7 @@ def render_m2_view():
                     mode="lines+markers",
                     marker_size=4,
                     name=f"순간 변동 (기준 {meta['thr_z']:.1f})",
-                    line=dict(color=T["blue"], width=1.3),
+                    line={"color": T["blue"], "width": 1.3},
                     hovertemplate="%{y:.1f}<extra>순간 변동</extra>",
                 )
             )
@@ -414,7 +422,7 @@ def render_m2_view():
                     mode="lines+markers",
                     marker_size=4,
                     name=f"점진적 변화 (기준 {meta['thr_ew']:.1f})",
-                    line=dict(color=T["aqua"], width=1.3),
+                    line={"color": T["aqua"], "width": 1.3},
                     hovertemplate="%{y:.1f}<extra>점진적 변화</extra>",
                 )
             )
@@ -431,9 +439,9 @@ def render_m2_view():
                         y=[ymax * 1.06] * len(alarms),
                         mode="markers",
                         name=f"알람 ({len(alarms)}건)",
-                        marker=dict(
-                            color=T["critical"], symbol="triangle-down", size=9
-                        ),
+                        marker={
+                            "color": T["critical"], "symbol": "triangle-down", "size": 9
+                        },
                         customdata=alarms.설명,
                         hovertemplate="%{customdata}<extra></extra>",
                     )
@@ -504,26 +512,26 @@ def render_m2_view():
             with st.container(border=True):
                 kpi_row(
                     [
-                        dict(
-                            label="알람 유형",
-                            value=a.채널,
-                            dot=T["critical"],
-                            small=True,
-                        ),
-                        dict(
-                            label="운전 조건",
-                            value=f"{a.공구} · {a.RPM대역}",
-                            unit="rpm",
-                            small=True,
-                        ),
-                        dict(label="평소 부하", value=f"{a.기대부하:.0f}", unit="%"),
-                        dict(label="실측 부하", value=a.실측, small=True),
-                        dict(label="지속 시간", value=f"{a.지속초:,}", unit="초"),
-                        dict(
-                            label="이탈 크기",
-                            value=f"{a.최대z:.1f}",
-                            sub="평소 대비 벗어난 정도",
-                        ),
+                        {
+                            "label": "알람 유형",
+                            "value": a.채널,
+                            "dot": T["critical"],
+                            "small": True,
+                        },
+                        {
+                            "label": "운전 조건",
+                            "value": f"{a.공구} · {a.RPM대역}",
+                            "unit": "rpm",
+                            "small": True,
+                        },
+                        {"label": "평소 부하", "value": f"{a.기대부하:.0f}", "unit": "%"},
+                        {"label": "실측 부하", "value": a.실측, "small": True},
+                        {"label": "지속 시간", "value": f"{a.지속초:,}", "unit": "초"},
+                        {
+                            "label": "이탈 크기",
+                            "value": f"{a.최대z:.1f}",
+                            "sub": "평소 대비 벗어난 정도",
+                        },
                     ]
                 )
                 around = df[
@@ -563,25 +571,25 @@ def render_m2_view():
     with tab3:
         kpi_row(
             [
-                dict(
-                    label="기간 평균 가동률",
-                    value=f"{daily.가동률.mean():.1f}",
-                    unit="%",
-                ),
-                dict(
-                    label="최장 연속가동",
-                    value=f"{longest_run_hours:.1f}",
-                    unit="시간",
-                    sub=longest_run_period,
-                ),
-                dict(
-                    label="이상 알람", value=f"{int(daily.이상알람.sum())}", unit="건"
-                ),
-                dict(
-                    label="RPM 과도 구간 사이클",
-                    value=f"{(df.state == 'transient').sum():,}",
-                    sub="M2* 이상 판정과 분리해 관리",
-                ),
+                {
+                    "label": "기간 평균 가동률",
+                    "value": f"{daily.가동률.mean():.1f}",
+                    "unit": "%",
+                },
+                {
+                    "label": "최장 연속가동",
+                    "value": f"{longest_run_hours:.1f}",
+                    "unit": "시간",
+                    "sub": longest_run_period,
+                },
+                {
+                    "label": "이상 알람", "value": f"{int(daily.이상알람.sum())}", "unit": "건"
+                },
+                {
+                    "label": "RPM 과도 구간 사이클",
+                    "value": f"{(df.state == 'transient').sum():,}",
+                    "sub": "M2* 이상 판정과 분리해 관리",
+                },
             ]
         )
 
@@ -600,7 +608,7 @@ def render_m2_view():
                     x=daily.date,
                     y=daily.가동률,
                     marker_color=T["blue"],
-                    marker=dict(cornerradius=4),
+                    marker={"cornerradius": 4},
                     width=0.62 * 86400000,
                     hovertemplate="%{y:.1f}%<extra>가동률</extra>",
                 ),
@@ -613,7 +621,7 @@ def render_m2_view():
                     x=al_d.date,
                     y=al_d.이상알람,
                     marker_color=T["critical"],
-                    marker=dict(cornerradius=2),
+                    marker={"cornerradius": 2},
                     width=0.62 * 86400000,
                     hovertemplate="%{y}건<extra>이상 알람</extra>",
                 ),
@@ -642,7 +650,7 @@ def render_m2_view():
                     y=hourly.values,
                     fill="tozeroy",
                     fillcolor=T["band"],
-                    line=dict(color=T["blue"], width=2),
+                    line={"color": T["blue"], "width": 2},
                     hovertemplate="%{x}시 · %{y:.0f}%<extra></extra>",
                 )
             )
@@ -663,7 +671,7 @@ def render_m2_view():
                     x=[f"T{t:02d}" for t in tools.index],
                     y=tools.values,
                     marker_color=T["blue"],
-                    marker=dict(cornerradius=3),
+                    marker={"cornerradius": 3},
                     hovertemplate="%{x} · %{y:,} 사이클<extra></extra>",
                 )
             )

@@ -1,16 +1,22 @@
-# 기업 원본 데이터
-data/*
-!data/.gitkeep
-
-# 전처리 결과 파일
-output/*
-!output/.gitkeep
-
-# 실제 기업 데이터 기반 추론 분석 결과
-reports/inference/
-
-# 추론 파이프라인 검증용 백업 파일
-src/inference_pipeline_verified.py
+# 원본·연구 자료와 재생성 가능한 데이터 및 모델
+/data/
+/output/
+/models/
+/archive/
+/notebooks/
+/reports/
+/web_report/
+/mct_poc_dashboard*/
+*.joblib
+*.pkl
+*.pt
+*.onnx
+*.ubj
+*.LOG
+*.zip
+*.csv.gz
+xgboost_model.json
+train_normal_baseline.csv
 
 # Python 캐시 파일
 __pycache__/
@@ -30,7 +36,6 @@ venv/
 .DS_Store
 Thumbs.db
 .vscode/
-.venv-phase1/
 .ruff_cache/
 .pytest_cache/
 
@@ -43,6 +48,7 @@ coverage.xml
 
 # 로컬 환경, 비밀 파일, IDE
 .venv-*/
+venv-*/
 .env.*
 !.env.example
 .streamlit/secrets.toml
@@ -51,6 +57,13 @@ coverage.xml
 *.p12
 *.pfx
 credentials.json
+*.crt
+*.jks
+*.token
+secrets.json
+.netrc
+*.secret
+*.credentials
 .idea/
 *.swp
 *.tmp
@@ -67,4 +80,3 @@ dist/
 *.egg-info/
 /coverage.json
 /pytest.xml
-/phase6-review.zip

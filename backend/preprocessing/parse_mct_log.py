@@ -17,7 +17,7 @@ OUTPUT_DIR = PROJECT_DIR / "output"
 OUTPUT_FILE = OUTPUT_DIR / "mct_parsed.csv"
 
 # 일반 로그 형식:
-# 2026-05-01 00:00:04,522 [MCT_MCT3호] FEED_RATE: 392
+# 2040-01-01 08:00:00,000 [가상MCT01] FEED_RATE: 0
 LOG_PATTERN = re.compile(
     r"^(?P<timestamp>.*?)\s+\[(?P<machine>[^\]]+)]\s+"
     r"(?P<key>[^:]+):\s*(?P<value>.*)$"

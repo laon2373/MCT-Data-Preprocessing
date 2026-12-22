@@ -523,9 +523,12 @@ def analyze_log(temp_path, filename):
     if result_df is not None and not result_df.empty:
         used_tool_frames.append(result_df[["current_tool"]].copy())
 
-    if skipped_df is not None and not skipped_df.empty:
-        if "current_tool" in skipped_df.columns:
-            used_tool_frames.append(skipped_df[["current_tool"]].copy())
+    if (
+        skipped_df is not None
+        and not skipped_df.empty
+        and "current_tool" in skipped_df.columns
+    ):
+        used_tool_frames.append(skipped_df[["current_tool"]].copy())
 
     if used_tool_frames:
         used_tool_series = pd.concat(
@@ -620,10 +623,10 @@ def analyze_log(temp_path, filename):
         "clean_rows": clean_rows,
         "cutting_rows": cutting_rows,
         "cutting_ratio": float(cutting_ratio),
-        "result_windows": int(len(result_df)),
-        "supported_windows": int(len(supported_df)),
+        "result_windows": len(result_df),
+        "supported_windows": len(supported_df),
         "unsupported_windows": int(len(result_df) - len(supported_df)),
-        "insufficient_windows": int(len(skipped_df)),
+        "insufficient_windows": len(skipped_df),
         "score_mean": score_mean,
         "score_max": score_max,
         "highest_window": highest_window,

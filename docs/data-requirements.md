@@ -2,7 +2,7 @@
 
 ## 경계와 출처
 
-생성기에 필요한 입력은 정수 Seed, 세 분할별 반복 수, 선택적인 이벤트 설정뿐이다. Python 3.12 표준 라이브러리로 생성한다. 기업 LOG, 기존 정상 통계, 모델, 노트북 출력, 실제 날짜와 설비별 패턴을 읽지 않는다. 기존 파서와의 호환성을 위해 필드 문법과 좌표 단위를 따른다. 운전 수치는 시뮬레이션 가정이다. 생성물과 기존 프로젝트 자료의 공개 범위는 구분한다. 기존 자료는 [공개 검토 대장](disclosure.md)을 따른다.
+생성기에 필요한 입력은 정수 Seed, 세 분할별 반복 수, 선택적인 이벤트 설정뿐이다. Python 3.12 표준 라이브러리로 생성한다. 기업 LOG, 기존 정상 통계, 모델, 노트북 출력, 실제 날짜와 설비별 패턴을 읽지 않는다. 기존 파서와의 호환성을 위해 필드 문법과 좌표 단위를 따른다. 운전 수치는 시뮬레이션 가정이다. 생성물과 기존 프로젝트 자료의 공개 범위는 구분한다. 기존 연구 자료는 실행에 사용하지 않는다.
 
 ## LOG v1
 
@@ -29,14 +29,14 @@ STATUS: STATUS_RUN, AUT_MODE: 1, RUN_MODE: 1, EMERGENCY: 0, ALARM: 0, ERROR_MESS
 
 정지·대기·공구 교체는 STATUS_READY, 가감속·절삭은 STATUS_RUN이다. 가감속에서는 이송량을 0으로 두어 기존 절삭 마스크에서 빠진다. 일반 세션의 ALARM과 EMERGENCY는 0으로 고정한다. 이상 주입 사실을 상태 필드로 알려주지 않는다. QA 입력에만 의도적인 계약 위반이 있다.
 
-## Phase 3-1 전처리 계약
+## 전처리 계약
 
 - 파서는 FEED_RATE에서 측정을 시작한다. STATUS까지 문법에 맞게 읽힌 각 줄의 설비명과 시각 문자열이 시작 줄과 같아야 한다. 첫 불일치에서 해당 묶음을 버리고 다음 FEED_RATE부터 재개한다. 새 FEED_RATE는 항상 새 묶음의 시작이다.
 - 거부가 있으면 파일별 경고에 rejected_records, machine_mismatch, timestamp_mismatch를 기록한다. 첫 불일치 줄에서 두 필드가 모두 다르면 거부는 1건이고 원인별 횟수는 각각 1건이다. parse_raw_log의 반환값은 (DataFrame, written_rows, skipped_lines)로 유지한다. skipped_lines는 문법에 맞지 않는 줄 수다.
 - 정제 결과의 alarm은 결측을 보존한다. 결측이면 is_alarm_missing=True, is_alarm=False이며 다른 이벤트 조건이 없으면 has_event=False다. 결측 자체를 설비 알람으로 집계하지 않는다.
 - 절삭 구간은 설비별 시간순으로 구성한다. 설비·공구·날짜 변경, 비절삭 행 삽입, 15초 초과 공백이 경계다. source_segment_id는 한 번의 추출 결과 전체에서 구간마다 고유하다. 여러 호출 결과를 결합할 때는 세션 키도 유지한다.
 
-## Phase 3-2 M2* 연속 분석 구간
+## M2* 연속 분석 구간
 
 추론과 배치 재생성은 시각을 변환한 직후 `order_measurements`를 호출한다. 설비명 누락·공백, 시각 누락·변환 실패는 입력 오류다. 같은 시각에서는 입력 순서를 유지한다. 중복 시각을 별도로 제거하지는 않는다.
 
@@ -49,7 +49,7 @@ STATUS: STATUS_RUN, AUT_MODE: 1, RUN_MODE: 1, EMERGENCY: 0, ALARM: 0, ERROR_MESS
 
 구간 경계가 바뀌면 Rolling Feature와 EWMA 분포가 달라진다. 후속 합성데이터 학습에서는 정상 Train 세션에서 같은 구간 규칙으로 정상 통계, 채널 임계값 및 Isolation Forest를 다시 학습하고 Validation과 Test를 분리해 평가한다. 기존 모델과 과거 벤치마크의 성능 수치를 새 로직에 적용하지 않는다. 과거 실험용 benchmark.py는 일부 경로에서 이미 필터링된 데이터와 단일 시퀀스 persist를 사용하므로 비교 실험을 재개하기 전에 경계 정보 전달 방식을 맞춰야 한다.
 
-## Phase 3-3 XGBoost 추론 계약
+## XGBoost 추론 계약
 
 - Feature와 Baseline의 current_tool은 부호 있는 64비트 정수로 표현할 수 있어야 한다. 1, 1.0, "1.0"은 같은 키다. 결측·무한대·소수부가 남는 값은 거부한다. 정규화 후 공구당 기준 행은 하나만 허용한다. 여러 Window가 같은 공구를 사용하는 것은 허용한다.
 - load_center, rpm_std_center, rpmerr_tol은 0 이상이어야 한다. rpmerr_center는 지령과 측정 RPM 차이의 중심값이므로 음수를 허용한다. 잘못된 숫자와 무한대는 병합 전에 ValueError로 거부한다. 유효한 분모의 하한은 기존과 같이 1.0이다.

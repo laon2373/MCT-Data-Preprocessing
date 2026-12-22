@@ -40,6 +40,7 @@ def make_pdf_report(result):
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
         from reportlab.platypus import (
+            KeepTogether,
             Paragraph,
             SimpleDocTemplate,
             Spacer,
@@ -95,8 +96,8 @@ def make_pdf_report(result):
         textColor=colors.HexColor("#006F68"),
         fontSize=12,
         leading=16,
-        spaceBefore=8,
-        spaceAfter=6,
+        spaceBefore=5,
+        spaceAfter=4,
     )
 
     body_style = ParagraphStyle(
@@ -110,8 +111,8 @@ def make_pdf_report(result):
     small_style = ParagraphStyle(
         "small_kr",
         parent=body_style,
-        fontSize=7.5,
-        leading=11,
+        fontSize=8.5,
+        leading=12,
         textColor=colors.HexColor("#415974"),
     )
 
@@ -124,12 +125,7 @@ def make_pdf_report(result):
         )
     )
 
-    elements.append(
-        Spacer(
-            1,
-            5 * mm,
-        )
-    )
+    elements.append(Spacer(1, 3 * mm))
 
     mode_text = (
         "ZIP 다중 로그 분석"
@@ -256,12 +252,7 @@ def make_pdf_report(result):
 
     elements.append(table)
 
-    elements.append(
-        Spacer(
-            1,
-            5 * mm,
-        )
-    )
+    elements.append(Spacer(1, 3 * mm))
 
     elements.append(
         Paragraph(
@@ -290,12 +281,7 @@ def make_pdf_report(result):
         )
     )
 
-    elements.append(
-        Spacer(
-            1,
-            3 * mm,
-        )
-    )
+    elements.append(Spacer(1, 1 * mm))
 
     elements.append(
         Paragraph(
@@ -328,12 +314,7 @@ def make_pdf_report(result):
             )
         )
 
-    elements.append(
-        Spacer(
-            1,
-            3 * mm,
-        )
-    )
+    elements.append(Spacer(1, 1 * mm))
 
     elements.append(
         Paragraph(
@@ -433,12 +414,7 @@ def make_pdf_report(result):
 
     elements.append(top_table)
 
-    elements.append(
-        Spacer(
-            1,
-            4 * mm,
-        )
-    )
+    elements.append(Spacer(1, 2 * mm))
 
     elements.append(
         Paragraph(
@@ -461,28 +437,19 @@ def make_pdf_report(result):
             )
         )
 
-    elements.append(
-        Spacer(
-            1,
-            4 * mm,
-        )
-    )
+    elements.append(Spacer(1, 2 * mm))
 
     elements.append(
-        Paragraph(
-            "주의사항",
-            heading_style,
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            "Anomaly Score는 실제 고장 확률이 아니라 모델이 학습한 가상 이상 패턴과의 유사도입니다. "
-            f"합성 Validation에서 선정한 이상 기준은 {result['score_policy']['threshold']:g} 이상입니다. "
-            f"정상 Window의 P95 {result['score_policy']['p95']:.5f}는 관찰 참고값입니다. "
-            "공구 교체나 공정 전환에서도 높은 점수가 나타날 수 있으므로 현장 정보와 함께 판단해야 합니다.",
-            small_style,
-        )
+        KeepTogether([
+            Paragraph("주의사항", heading_style),
+            Paragraph(
+                "Anomaly Score는 실제 고장 확률이 아니라 모델이 학습한 가상 이상 패턴과의 유사도입니다. "
+                f"합성 Validation에서 선정한 이상 기준은 {result['score_policy']['threshold']:g} 이상입니다. "
+                f"정상 Window의 P95 {result['score_policy']['p95']:.5f}는 관찰 참고값입니다. "
+                "공구 교체나 공정 전환에서도 높은 점수가 나타날 수 있으므로 현장 정보와 함께 판단해야 합니다.",
+                small_style,
+            ),
+        ])
     )
 
     def page_brand(canvas, document):

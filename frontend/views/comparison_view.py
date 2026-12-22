@@ -115,12 +115,12 @@ def render_comparison_view():
         validation = rows(cfg.RUN_DIR, "validation", "metrics.csv").set_index("model")
         kpi_row(
             [
-                dict(
-                    label=label,
-                    value=NAMES.get(winners[group], winners[group]),
-                    sub=f"Validation F1 {validation.loc[winners[group], 'f1']:.4f}",
-                    dot=T["aqua"] if group == "unsupervised" else T["blue"],
-                )
+                {
+                    "label": label,
+                    "value": NAMES.get(winners[group], winners[group]),
+                    "sub": f"Validation F1 {validation.loc[winners[group], 'f1']:.4f}",
+                    "dot": T["aqua"] if group == "unsupervised" else T["blue"],
+                }
                 for group, label in [
                     ("unsupervised", "Validation 비지도 선정"),
                     ("supervised", "Validation 지도 선정"),

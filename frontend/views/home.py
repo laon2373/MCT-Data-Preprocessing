@@ -98,15 +98,15 @@ def render_home(pages, models):
         alarms = df.loc[df.analysis_status.eq("이상")]
         kpi_row(
             [
-                dict(label="측정 표본", value=f"{len(df):,}", unit="건"),
-                dict(label="최대 부하", value=f"{df.sload.max():g}", unit="%"),
-                dict(label="최대 회전수", value=f"{df.rpm.max():,.0f}", unit="rpm"),
-                dict(
-                    label="이상 판정",
-                    value=f"{len(alarms):,}",
-                    unit="건",
-                    dot=T["critical"] if len(alarms) else T["muted"],
-                ),
+                {"label": "측정 표본", "value": f"{len(df):,}", "unit": "건"},
+                {"label": "최대 부하", "value": f"{df.sload.max():g}", "unit": "%"},
+                {"label": "최대 회전수", "value": f"{df.rpm.max():,.0f}", "unit": "rpm"},
+                {
+                    "label": "이상 판정",
+                    "value": f"{len(alarms):,}",
+                    "unit": "건",
+                    "dot": T["critical"] if len(alarms) else T["muted"],
+                },
             ]
         )
         fig = go.Figure(
@@ -115,7 +115,7 @@ def render_home(pages, models):
                 y=df.sload,
                 name="부하",
                 mode="lines",
-                line=dict(color=T["aqua"], width=2.4),
+                line={"color": T["aqua"], "width": 2.4},
                 fill="tozeroy",
                 fillcolor="rgba(48,213,194,.09)",
                 hovertemplate="%{y:.1f}%",
@@ -127,7 +127,7 @@ def render_home(pages, models):
                 y=alarms.sload,
                 mode="markers",
                 name="이상",
-                marker=dict(color=T["critical"], size=6),
+                marker={"color": T["critical"], "size": 6},
                 hovertemplate="%{y:.1f}%",
             )
         fig.update_xaxes(tickformat="%H:%M")

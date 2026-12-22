@@ -36,13 +36,12 @@ def _zip_write_dataframe(
     df: pd.DataFrame,
 ):
     """큰 DataFrame을 ZIP 안의 CSV로 스트리밍 저장."""
-    with archive.open(filename, "w") as raw:
-        with io.TextIOWrapper(
-            raw,
-            encoding="utf-8",
-            newline="",
-        ) as text:
-            df.to_csv(text, index=False)
+    with archive.open(filename, "w") as raw, io.TextIOWrapper(
+        raw,
+        encoding="utf-8",
+        newline="",
+    ) as text:
+        df.to_csv(text, index=False)
 
 
 def _build_m2_response_zip(result: dict) -> Path:

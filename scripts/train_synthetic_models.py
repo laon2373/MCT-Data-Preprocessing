@@ -59,7 +59,7 @@ def calibration(models):
 
 def run(root, seed, cycles):
     root.mkdir(parents=True, exist_ok=False)
-    shutil.copyfile(ROOT / "docs/phase4.md", root / "plan.md")
+    shutil.copyfile(ROOT / "docs/experiment-plan.md", root / "plan.md")
     write_json(
         root / "config.json",
         {

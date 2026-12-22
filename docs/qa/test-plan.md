@@ -18,7 +18,7 @@
 
 ## 실행 조건과 순서
 
-Windows Python 3.12.10과 기존 .venv-phase1을 사용했다. 의존성은 [QA 목록](../../requirements-qa.txt)을 따른다. CI 목표는 Ubuntu 24.04, Python 3.12다. 입력은 비어 있는 별도 작업 공간에 서비스·테스트·설정·실험 계획과 학습 CLI만 복사한다. 기존 output, 기업 자료와 모델은 복사하지 않는다. 실행은 해당 사본의 루트에서 진행한다.
+Windows Python 3.12.10과 별도 가상환경을 사용했다. 의존성은 [QA 목록](../../requirements-qa.txt)을 따른다. CI 목표는 Ubuntu 24.04, Python 3.12다. 입력은 비어 있는 별도 작업 공간에 서비스·테스트·설정·실험 계획과 학습 CLI만 복사한다. 기존 output, 기업 자료와 모델은 복사하지 않는다. 실행은 해당 사본의 루트에서 진행한다.
 
 ```sh
 python -m pip check

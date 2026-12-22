@@ -27,11 +27,11 @@ def score_policy(selection):
     scores = df.loc[df.y.eq(0) & df.supported.eq(True), "anomaly_score"]
     if scores.empty or not scores.between(0, 1).all():
         raise ValueError("Validation 정상 점수 오류")
-    return dict(
-        threshold=threshold,
-        p95=float(scores.quantile(0.95)),
-        p99=float(scores.quantile(0.99)),
-    )
+    return {
+        "threshold": threshold,
+        "p95": float(scores.quantile(0.95)),
+        "p99": float(scores.quantile(0.99)),
+    }
 
 
 def check_model(name):

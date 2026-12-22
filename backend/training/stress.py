@@ -64,7 +64,7 @@ def run(base):
     frozen = json.loads((base / "selection.json").read_text(encoding="utf8"))
     root = base / "stress"
     root.mkdir()
-    shutil.copyfile(PROJECT / "docs/phase4-stress.md", root / "plan.md")
+    shutil.copyfile(PROJECT / "docs/stress-plan.md", root / "plan.md")
     sessions, labels = shifted_data(root)
     old = pd.read_csv(base / "sessions.csv", dtype={"session_seed": str})
     for key in ["session_seed", "session_id", "sha256"]:

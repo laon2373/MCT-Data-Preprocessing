@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 합성 MCT 지도학습 이상 패턴 분석 대시보드
 
@@ -18,7 +17,9 @@ from __future__ import annotations
 
 import hashlib
 import html
+import logging
 from pathlib import Path
+from zipfile import BadZipFile
 
 import pandas as pd
 import requests
@@ -135,7 +136,7 @@ def render_xgb_view():
                 except requests.exceptions.ConnectionError:
                     st.error(
                         "FastAPI 서버에 연결할 수 없습니다. "
-                        "`python -m uvicorn api.main:app --reload` 실행 여부를 확인해주세요."
+                        "`python -m uvicorn backend.api.main:app --reload` 실행 여부를 확인해주세요."
                     )
 
                     return
@@ -143,7 +144,14 @@ def render_xgb_view():
                     st.error("로그 분석 요청 시간이 초과되었습니다.")
                     return
 
-                except Exception as exc:
+                except (
+                    requests.RequestException,
+                    RuntimeError,
+                    ValueError,
+                    KeyError,
+                    OSError,
+                    BadZipFile,
+                ) as exc:
                     st.error(f"분석 실패 · {exc}")
                     return
 
@@ -192,13 +200,17 @@ def render_xgb_view():
                 st.download_button(
                     "PDF 보고서",
                     data=pdf_bytes,
-                    file_name=("mct_supervised_report.pdf"),
+                    file_name="mct_supervised_report.pdf",
                     mime="application/pdf",
                     width="stretch",
                 )
 
-            except Exception as exc:
+            except (RuntimeError, ValueError, OSError) as exc:
                 st.caption(str(exc))
+            except Exception:
+                # A renderer failure must not prevent access to the analysis tabs.
+                logging.getLogger(__name__).exception("PDF rendering failed")
+                st.caption("PDF 생성에 실패했습니다. 분석 결과는 아래에서 확인할 수 있습니다.")
 
         tab1, tab2, tab3, tab4 = st.tabs(
             [
@@ -223,41 +235,41 @@ def render_xgb_view():
             short = result["insufficient_windows"]
             kpi_row(
                 [
-                    dict(
-                        label="최고 점수",
-                        value=f"{score_max:.4f}" if score_max is not None else "—",
-                        sub=f"평균 {score_mean:.4f}"
+                    {
+                        "label": "최고 점수",
+                        "value": f"{score_max:.4f}" if score_max is not None else "—",
+                        "sub": f"평균 {score_mean:.4f}"
                         if score_mean is not None
                         else "점수 없음",
-                    ),
-                    dict(
-                        label="일반 범위",
-                        value=f"{int(scores.lt(min(threshold, p95)).sum()):,}",
-                        unit="개",
-                        dot=T["good"],
-                        sub="관찰 기준 미만",
-                    ),
-                    dict(
-                        label="주의 · 관찰",
-                        value=f"{observed:,}",
-                        unit="개",
-                        dot=T["warn"],
-                        sub="P95 이상 · 이상 기준 미만",
-                    ),
-                    dict(
-                        label="이상 판정",
-                        value=f"{positive:,}",
-                        unit="개",
-                        dot=T["critical"],
-                        sub=f"점수 {threshold:g} 이상",
-                    ),
-                    dict(
-                        label="분석 제외",
-                        value=f"{unsupported + short:,}",
-                        unit="개",
-                        dot=T["muted"],
-                        sub=f"기준 없음 {unsupported:,} · 표본 부족 {short:,}",
-                    ),
+                    },
+                    {
+                        "label": "일반 범위",
+                        "value": f"{int(scores.lt(min(threshold, p95)).sum()):,}",
+                        "unit": "개",
+                        "dot": T["good"],
+                        "sub": "관찰 기준 미만",
+                    },
+                    {
+                        "label": "주의 · 관찰",
+                        "value": f"{observed:,}",
+                        "unit": "개",
+                        "dot": T["warn"],
+                        "sub": "P95 이상 · 이상 기준 미만",
+                    },
+                    {
+                        "label": "이상 판정",
+                        "value": f"{positive:,}",
+                        "unit": "개",
+                        "dot": T["critical"],
+                        "sub": f"점수 {threshold:g} 이상",
+                    },
+                    {
+                        "label": "분석 제외",
+                        "value": f"{unsupported + short:,}",
+                        "unit": "개",
+                        "dot": T["muted"],
+                        "sub": f"기준 없음 {unsupported:,} · 표본 부족 {short:,}",
+                    },
                 ]
             )
             if highest:
@@ -302,9 +314,9 @@ def render_xgb_view():
                         mode="markers"
                         if result.get("analysis_mode") == "zip"
                         else "lines+markers",
-                        marker=dict(
-                            size=7,
-                            color=[
+                        marker={
+                            "size": 7,
+                            "color": [
                                 T["critical"]
                                 if n >= threshold
                                 else T["warn"]
@@ -312,12 +324,12 @@ def render_xgb_view():
                                 else T["good"]
                                 for n in score_df.anomaly_score
                             ],
-                        ),
+                        },
                         name="이상 패턴 점수",
-                        line=dict(
-                            color=T["blue"],
-                            width=1.6,
-                        ),
+                        line={
+                            "color": T["blue"],
+                            "width": 1.6,
+                        },
                         hovertemplate=(
                             "%{x|%Y-%m-%d %H:%M:%S}<br>Score %{y:.6f}<extra></extra>"
                         ),
@@ -483,21 +495,21 @@ def render_xgb_view():
                 )
             )
 
-            supported_tools = set(
+            supported_tools = {
                 int(tool)
                 for tool in result.get(
                     "supported_tools",
                     [],
                 )
-            )
+            }
 
-            unsupported_tools = set(
+            unsupported_tools = {
                 int(tool)
                 for tool in result.get(
                     "unsupported_tools",
                     [],
                 )
-            )
+            }
 
             if detail_df.empty:
                 st.info("AI 분석이 완료된 1분 구간이 없습니다.")
@@ -701,9 +713,11 @@ def render_xgb_view():
                         labels.append(
                             (
                                 idx,
-                                f"{format_dt(row['window_start'])} · "
-                                f"Tool {int(row['current_tool'])} · "
-                                f"이상 패턴 점수 {row['anomaly_score']:.6f}",
+                                (
+                                    f"{format_dt(row['window_start'])} · "
+                                    f"Tool {int(row['current_tool'])} · "
+                                    f"이상 패턴 점수 {row['anomaly_score']:.6f}"
+                                ),
                             )
                         )
 

@@ -76,44 +76,44 @@ def style(fig, height=420, legend=True, top=48):
     """공통 차트 스타일 — 투명 배경, 헤어라인 그리드, 우상단 가로 범례."""
     fig.update_layout(
         height=height,
-        margin=dict(l=8, r=12, t=top, b=8),
+        margin={"l": 8, "r": 12, "t": top, "b": 8},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family=FONT, size=12.5, color=T["ink2"]),
+        font={"family": FONT, "size": 12.5, "color": T["ink2"]},
         hovermode="x unified",
-        hoverlabel=dict(
-            bgcolor=T["surface"],
-            bordercolor="rgba(255,255,255,.15)",
-            font=dict(family=FONT, size=12, color=T["ink"]),
-        ),
+        hoverlabel={
+            "bgcolor": T["surface"],
+            "bordercolor": "rgba(255,255,255,.15)",
+            "font": {"family": FONT, "size": 12, "color": T["ink"]},
+        },
         showlegend=legend,
-        legend=dict(
-            orientation="h",
-            x=1,
-            xanchor="right",
-            y=1.0,
-            yanchor="bottom",
-            bgcolor="rgba(0,0,0,0)",
-            font=dict(size=11.5, color=T["ink2"]),
-            itemwidth=30,
-        ),
+        legend={
+            "orientation": "h",
+            "x": 1,
+            "xanchor": "right",
+            "y": 1.0,
+            "yanchor": "bottom",
+            "bgcolor": "rgba(0,0,0,0)",
+            "font": {"size": 11.5, "color": T["ink2"]},
+            "itemwidth": 30,
+        },
     )
     fig.update_xaxes(
         gridcolor=T["grid"],
         linecolor=T["axis"],
         zeroline=False,
-        tickfont=dict(size=11, color=T["muted"]),
+        tickfont={"size": 11, "color": T["muted"]},
     )
     fig.update_yaxes(
         gridcolor=T["grid"],
         linecolor=T["axis"],
         zeroline=False,
-        tickfont=dict(size=11, color=T["muted"]),
+        tickfont={"size": 11, "color": T["muted"]},
     )
     # 서브플롯 제목(가운데 정렬로 생성됨) → 좌측 정렬 소제목
     for a in fig.layout.annotations:
         if a.xref == "paper" and a.x == 0.5 and a.xanchor == "center":
             a.update(
-                x=0, xanchor="left", font=dict(size=13, color=T["ink"], family=FONT)
+                x=0, xanchor="left", font={"size": 13, "color": T["ink"], "family": FONT}
             )
     return fig

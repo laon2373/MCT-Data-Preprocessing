@@ -2,16 +2,16 @@
 
 ## 재현
 
-기존 Windows 검증 환경에서 프로젝트 루트를 작업 디렉터리로 사용한다. 기본 실험은 [사전 계획](phase4.md), 추가 실험은 [강건성 계획](phase4-stress.md)을 따른다. 동일 이름으로 재학습하거나 강건성 평가를 반복할 수 없으므로 새 실행 이름을 지정한다. 각 실행은 독립 폴더에 보존된다.
+기존 Windows 검증 환경에서 프로젝트 루트를 작업 디렉터리로 사용한다. 기본 실험은 [사전 계획](experiment-plan.md), 추가 실험은 [강건성 계획](stress-plan.md)을 따른다. 동일 이름으로 재학습하거나 강건성 평가를 반복할 수 없으므로 새 실행 이름을 지정한다. 각 실행은 독립 폴더에 보존된다.
 
 ~~~powershell
-$python = ".\.venv-phase1\Scripts\python.exe"
+$python = ".\.venv\Scripts\python.exe"
 & $python scripts/train_synthetic_models.py --run my-run --seed 42 --cycles 16 8 8
 & $python -m backend.training.stress --run my-run
 & $python -m backend.training.verify output/my-run
 ~~~
 
-학습 스크립트는 Phase 2 CLI와 동일한 backend.simulation.export.generate를 호출한다. 기존 경로에서 수동으로 LOG나 모델을 복사하지 않는다. 정상 통계와 모델을 Train에서 학습하고 Validation 결과로 selection.json을 저장한 뒤 Test 예측을 수행한다. Test 입력 정합성과 라벨 수 검사는 분할 점검 단계에서 먼저 수행한다. 설정을 바꾸면 별도 실험으로 취급한다. Seed 137은 추가 평가용으로 예약한다.
+학습 스크립트는 합성 생성 CLI와 동일한 backend.simulation.export.generate를 호출한다. 기존 경로에서 수동으로 LOG나 모델을 복사하지 않는다. 정상 통계와 모델을 Train에서 학습하고 Validation 결과로 selection.json을 저장한 뒤 Test 예측을 수행한다. Test 입력 정합성과 라벨 수 검사는 분할 점검 단계에서 먼저 수행한다. 설정을 바꾸면 별도 실험으로 취급한다. Seed 137은 추가 평가용으로 예약한다.
 
 ## 실행 폴더
 
@@ -51,7 +51,7 @@ for group in ("normal", "anomaly"):
     path = next((root / "data/test" / group).glob("*.log"))
     print(path.name, run_inference(path)["results"]["anomaly_score"].describe())
     print(analyze_uploaded_file(path.name, path.read_bytes())["summary"])
-'@ | .\.venv-phase1\Scripts\python.exe -
+'@ | .\.venv\Scripts\python.exe -
 ~~~
 
 모델 설정은 모듈 import 시 결정된다. 두 변수를 지정해도 기존 Streamlit의 기본 관제 데이터, 비교 화면, PDF 참고 분위수까지 합성용으로 바뀌지는 않는다. 기존 자료 없이 검증하려면 위의 CLI 또는 추론 함수를 사용한다. Logistic과 PCA 등 비교 후보는 실험용이며 API 기본 모델을 변경하지 않았다.

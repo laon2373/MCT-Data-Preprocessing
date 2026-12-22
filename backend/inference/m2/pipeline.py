@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 M2* 업로드 분석 파이프라인
 
@@ -144,7 +143,7 @@ def _parse_one_log_path(log_path: Path) -> tuple[pd.DataFrame, dict]:
         "filename": log_path.name,
         "written_rows": int(written_rows),
         "skipped_lines": int(skipped_lines),
-        "parsed_rows": int(len(parsed_df)),
+        "parsed_rows": len(parsed_df),
     }
 
 
@@ -168,7 +167,7 @@ def parse_uploaded_log(
             progress_callback("cleaning", 0, 1, "공통 전처리")
 
         clean_df = prepare_clean_data(parsed_df)
-        info["clean_rows"] = int(len(clean_df))
+        info["clean_rows"] = len(clean_df)
 
         if progress_callback:
             progress_callback("cleaning", 1, 1, "공통 전처리")
@@ -369,15 +368,15 @@ def run_m2_inference_from_clean(
         "meta": meta,
         "file_infos": file_infos or [],
         "summary": {
-            "total_rows": int(len(df_all)),
+            "total_rows": len(df_all),
             "cutting_rows": int(cutting_mask.sum()),
             "steady_cutting_rows": int(
                 (cutting_mask & (df_all["state"] == "steady")).sum()
             ),
-            "alarm_count": int(len(alarms)),
-            "novel_count": int(len(novel)),
-            "event_count": int(len(events)),
-            "file_count": int(len(file_infos or [])),
+            "alarm_count": len(alarms),
+            "novel_count": len(novel),
+            "event_count": len(events),
+            "file_count": len(file_infos or []),
             "start": df_all["ts"].min(),
             "end": df_all["ts"].max(),
         },

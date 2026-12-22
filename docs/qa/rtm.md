@@ -1,6 +1,6 @@
 # 요구사항 추적 매트릭스
 
-[수용 기준](requirements.md) → [실행 원장](test-cases.md) → [결함 기록](defect-report.md). 범위는 양 끝을 포함한다. — 는 연결된 과거 결함이 없다는 의미다. 수동·정적 근거는 [최종 검토](../reports/phase-10-final-review.md)에 기록했다.
+[수용 기준](requirements.md) → [실행 원장](test-cases.md) → [결함 기록](defect-report.md). 범위는 양 끝을 포함한다. — 는 연결된 과거 결함이 없다는 의미다. 수동·정적 근거는 [최종 검토](../final-report.md)에 기록했다.
 
 |요구사항|테스트 또는 별도 근거|직접 연관 결함|상태|
 |---|---|---|---|
@@ -28,6 +28,6 @@
 |RQ-22|TC-128–TC-131|MCT-BUG-009, MCT-BUG-010, MCT-BUG-011, MCT-BUG-012|검증|
 |RQ-23|TC-132–TC-139|MCT-BUG-013, MCT-BUG-014|검증|
 |RQ-24|재학습·5개 결과 비교|—|검증|
-|RQ-25|Chrome·PDF 렌더링|—|부분 · PDF 쪽 나눔|
+|RQ-25|Chrome·PDF 렌더링|—|검증 · 합성 예시 1쪽|
 |RQ-26|워크플로 정적 검토·Windows 실행|—|부분 · 로컬|
-|RQ-27|경로 조사만 완료|—|미검증 · 승인 보류|
+|RQ-27|구성 및 패턴 검사|—|미검증 · 승인 보류|

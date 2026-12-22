@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """M2* 파이프라인 공용 코어 — regenerate.py(배치)와 api.py(실시간 API), experiments/(실험)가 임포트한다.
 
 컨텍스트(공구×RPM밴드) 통계 학습 · 조회 · 폴백 · novel 판정 · 채널 스코어링의 단일 소스.
@@ -51,15 +50,15 @@ def robust(s):
 
 def fit_stats(tr, min_cycles=50):
     """컨텍스트(공구×밴드)별 robust 통계. 희소 조건은 공구 → 전역 통계로 폴백."""
-    return dict(
-        ctx={
+    return {
+        "ctx": {
             c: (robust(g.sload), robust(g.feed))
             for c, g in tr.groupby([tr.tool, tr.band])
             if len(g) >= min_cycles
         },
-        tool={t: (robust(g.sload), robust(g.feed)) for t, g in tr.groupby("tool")},
-        glob=(robust(tr.sload), robust(tr.feed)),
-    )
+        "tool": {t: (robust(g.sload), robust(g.feed)) for t, g in tr.groupby("tool")},
+        "glob": (robust(tr.sload), robust(tr.feed)),
+    }
 
 
 def lookup(stats, tool, band):
@@ -142,7 +141,7 @@ def fit_thresholds(sd, is_tr, seed=0):
     )
     sd["m3"] = -if3.score_samples(sd[CF])
     thr_m3 = float(np.quantile(sd.loc[is_tr, "m3"], Q))
-    return dict(thr_z=thr_z, thr_ew=thr_ew, thr_m3=thr_m3), if3
+    return {"thr_z": thr_z, "thr_ew": thr_ew, "thr_m3": thr_m3}, if3
 
 
 def persist(flags, k=PERSIST_K):
@@ -166,7 +165,7 @@ def flag_channels(sd, thr):
 def save_artifacts(path, stats, thr, if3, meta=None):
     import joblib
 
-    joblib.dump(dict(stats=stats, thr=thr, if3=if3, meta=meta or {}), path)
+    joblib.dump({"stats": stats, "thr": thr, "if3": if3, "meta": meta or {}}, path)
 
 
 def load_artifacts(path):

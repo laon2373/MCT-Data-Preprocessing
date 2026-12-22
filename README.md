@@ -6,7 +6,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-Dashboard-FF4B4B?logo=streamlit&logoColor=white)
 ![pytest](https://img.shields.io/badge/pytest-139%20passed-218739)
-![Core coverage](https://img.shields.io/badge/Core%20HTTP%20coverage-80.45%25-218739)
+![Core coverage](https://img.shields.io/badge/Core%20HTTP%20coverage-80.64%25-218739)
 
 MCT(Machining Center, 머시닝센터)의 운전 로그를 분석하여 정상 운전 기준에서 벗어나는 부하 변화와 이상 패턴을 탐지하고, 설비별 분석 결과를 시각화하는 프로젝트입니다. 기존 일경험 프로젝트를 바탕으로 독립 합성 데이터 생성, 모델 검증, 서비스 리팩토링 및 소프트웨어 품질 개선을 진행했습니다.
 
@@ -14,7 +14,7 @@ MCT(Machining Center, 머시닝센터)의 운전 로그를 분석하여 정상 �
 | :---: | :---: | :---: |
 | **8개 후보 모델 비교** | **139/139 테스트 통과** | **2가지 분석 모드** |
 | **2,016개 학습·검증·평가 Window** | **제품 결함 22건 수정** | **LOG·ZIP 분석 및 PDF** |
-| **6종 이상 시나리오** | **핵심 HTTP 종합 커버리지 80.45%** | **설비별 시계열·알람 분석** |
+| **6종 이상 시나리오** | **핵심 HTTP 종합 커버리지 80.64%** | **설비별 시계열·알람 분석** |
 
 > 모든 모델 성능 지표는 독립 합성 데이터 기반의 실험 결과입니다. 실제 설비의 고장 확률이나 잔여수명(RUL)을 예측하거나 산업 현장 적용 성능을 보증하지 않습니다. QA 수치는 2026-12-21 개선 단계의 기록이며, 커버리지의 범위는 QA 검증 절에 명시합니다.
 
@@ -48,13 +48,13 @@ MCT(Machining Center, 머시닝센터)의 운전 로그를 분석하여 정상 �
 
 ### 2.1 분석 개요
 
-![설비 상태 분석 개요](docs/reports/screenshots/phase-09/overview.png)
+![설비 상태 분석 개요](docs/images/overview.png)
 
 두 분석 방식의 역할과 모델 준비 상태를 확인하고 합성 예시 또는 직접 업로드한 자료를 분석할 수 있습니다. 모든 차트는 저장된 합성 실험 결과 또는 실제 API 분석 응답을 사용합니다.
 
 ### 2.2 M2* — 운전 기준 이탈 분석
 
-![M2 운전 분석 화면](docs/reports/screenshots/phase-09/m2.png)
+![M2 운전 분석 화면](docs/images/m2.png)
 
 - 공구·RPM 대역별 정상 기준에 따른 스핀들 부하 이탈 탐지
 - 정상·이상·미등록·분석 제외 상태 구분 및 설비별 필터링
@@ -63,7 +63,7 @@ MCT(Machining Center, 머시닝센터)의 운전 로그를 분석하여 정상 �
 
 ### 2.3 XGBoost — 이상 패턴 분석
 
-![XGBoost 패턴 분석 화면](docs/reports/screenshots/phase-09/xgboost.png)
+![XGBoost 패턴 분석 화면](docs/images/xgboost.png)
 
 - 1분 절삭 구간의 RPM·부하·RPM 오차 및 공구별 정상 기준 대비 특징 분석
 - 정상 검증 자료의 P95·P99 참고선과 분류 임계값을 명확하게 구분
@@ -73,7 +73,7 @@ MCT(Machining Center, 머시닝센터)의 운전 로그를 분석하여 정상 �
 
 | 후보 모델 비교 | 약한 이상 신호 평가 |
 | --- | --- |
-| ![Validation 모델 후보 성능](docs/reports/screenshots/phase-09/comparison.png) | ![Stress Test 결과](docs/reports/screenshots/phase-09/stress.png) |
+| ![Validation 모델 후보 성능](docs/images/comparison.png) | ![Stress Test 결과](docs/images/stress.png) |
 
 Validation, Test, Stress Test를 별도로 표시하며 Precision, Recall, F1-score와 분석 가능 범위를 함께 비교합니다.
 
@@ -173,7 +173,7 @@ flowchart LR
 
 **데이터 누수 방지:** 세션 ID, 측정 시각, 원본 LOG 해시, 절삭 센서 시퀀스 해시의 분할 간 중복을 검사했습니다. 정답 라벨, 이상 시나리오명, 주입 강도, 파일명, Seed, 절대 시각을 입력 Feature에서 제외했으며 LOG와 동일 내용의 ZIP을 중복 학습하지 않았습니다. 비지도 모델의 정상 기준 학습에는 Train의 정상 전용 16세션만 사용했습니다. QA 손상 자료는 학습 데이터에 포함하지 않았습니다.
 
-관련 설계: [데이터 요구사항](docs/data-requirements.md) · [합성 데이터 생성](docs/synthetic-data.md) · [사전 실험 계획](docs/phase4.md)
+관련 설계: [데이터 요구사항](docs/data-requirements.md) · [합성 데이터 생성](docs/synthetic-data.md) · [사전 실험 계획](docs/experiment-plan.md)
 
 ---
 
@@ -228,7 +228,7 @@ M2*는 정상 회전 상태 중심으로 분석하므로 RPM 오차·불안정�
 
 XGBoost도 약한 이상 신호에서는 20개 양성 Window를 놓쳤습니다. 합성 이상 패턴이 쉽게 구분되는 기본 실험의 성능을 일반화하지 않고, 성능 저하와 적용 한계를 기록했습니다.
 
-[강건성 평가 설계](docs/phase4-stress.md) · [실험 재현 안내](docs/phase4-runbook.md)
+[강건성 평가 설계](docs/stress-plan.md) · [실험 재현 안내](docs/training-guide.md)
 
 ---
 
@@ -288,17 +288,18 @@ flowchart LR
 | pytest 수집 케이스 | 139 |
 | 통과 / 실패 | **139 / 0** |
 | 제품 결함 수정 및 회귀 확인 | **22건** |
-| Windows UI 개선 후 회귀 실행 | 139 passed, 1 warning (20.85초) |
-| Linux Ubuntu 24.04 WSL의 깨끗한 환경 실행 | 139 passed, 1 warning (7.36초, UI 개선 이전 Phase 8) |
+| Windows 배포 후보 검증 | 139 passed, 1 warning (25.94초) |
+| Windows 최종 통합 회귀 실행 | 139 passed, 1 warning (28.54초) |
+| Linux Ubuntu 24.04 WSL의 깨끗한 환경 실행 | 139 passed, 1 warning (7.36초, UI 개선 이전) |
 
-| 측정 범위 (Phase 9) | 구문 커버리지 | 분기 커버리지 | 종합 |
+| 측정 범위 | 구문 커버리지 | 분기 커버리지 | 종합 |
 | --- | ---: | ---: | ---: |
-| **핵심 HTTP 서비스 15개 모듈** | 84.76% | 66.23% | **80.45%** |
-| 전체 백엔드 28개 모듈 | 50.31% | 42.51% | 48.43% |
+| **핵심 HTTP 서비스 15개 모듈** | 84.84% | 66.67% | **80.64%** |
+| 전체 백엔드 28개 모듈 | 50.36% | 42.64% | 48.50% |
 
-**핵심 HTTP 서비스 종합 커버리지: 80.45% / CI 기준 80% 충족 (기준 대비 +0.45%p)**
+**핵심 HTTP 서비스 종합 커버리지: 80.64% / CI 기준 80% 충족 (기준 대비 +0.64%p)**
 
-초기 리포트는 관측된 18개 파일만 측정하여 종합 82.59%를 기록했습니다. 네임스페이스 패키지의 미실행 파일 10개까지 포함하도록 커버리지 설정을 보완하자 Phase 8 전체 백엔드 종합은 48.58%로 집계됐습니다. Phase 9에는 PDF 표시 코드 추가로 전체 분모가 증가했습니다.
+미실행 모듈도 분모에 포함했습니다. 학습·시뮬레이션·보고서까지 포함한 전체 범위와 HTTP 요청 처리 경로를 별도로 측정합니다.
 
 > 전체 백엔드는 학습·시뮬레이션·배치 검증·보고서 등까지 포함합니다. 핵심 HTTP 범위는 API와 추론에 사용되는 15개 모듈이며, UI는 전체 백엔드 커버리지에 포함되지 않습니다. 종합 커버리지는 실행된 구문과 분기를 합산한 비율로, 분기 단독 80% 달성 또는 전체 기능 검증 완료를 뜻하지 않습니다.
 
@@ -321,13 +322,13 @@ flowchart TD
 - 모델·원본 자료 대신 테스트 결과 XML과 커버리지 HTML·JSON을 CI 산출물로 지정했습니다.
 - **현재 확인 범위:** 로컬 Linux 및 Windows 검증. GitHub 호스팅 러너의 원격 이벤트 실행·Artifact 업로드는 별도 확인이 필요합니다.
 
-[CI 워크플로](.github/workflows/backend-qa.yml) · [Phase 8 CI·커버리지 보고서](docs/reports/phase-08-ci-coverage.md)
+[CI 워크플로](.github/workflows/backend-qa.yml)
 
 ### 6.5 UI 및 통합 검증
 
 실제 FastAPI와 Streamlit을 기동하여 정상·이상 LOG와 ZIP의 처리, CP949 디코딩 오류 안내, 미지원 공구, 모델 미준비 상태를 확인했습니다. Chrome 헤드리스 브라우저로 화면 전환·강건성 탭 및 410px 개요 화면을 점검했습니다. AppTest와 일회성 PDF 생성 확인은 139개 pytest 자동화 케이스와 별도 검증입니다.
 
-[서비스 통합 검증](docs/reports/phase-05-service-integration.md) · [API 및 집계 결함 보고서](docs/reports/phase-06-api-qa.md) · [UI 개선 및 검증](docs/reports/phase-09-ui-redesign.md)
+[통합 검증 및 화면 점검](docs/final-report.md) · [API 및 집계 결함](docs/qa/defect-report.md)
 
 ---
 
@@ -346,7 +347,7 @@ flowchart TD
 | --- | --- |
 | 합성 센서와 실제 설비의 분포 차이 | 사용 승인된 별도 현장 데이터 및 실제 고장 정답으로 독립 검증 |
 | 전체 학습·보조 모듈의 테스트 부족 | 학습 데이터 누수, 저장 모델 호환성, PDF·배치 코드의 자동화 테스트 확대 |
-| 핵심 분기 커버리지 66.23% | 실패·경계 분기 우선 추가 검증 |
+| 핵심 분기 커버리지 66.67% | 실패·경계 분기 우선 추가 검증 |
 | 대용량·동시 업로드 및 잘못된 센서 입력 | 요청 크기, 메모리 사용량, 처리 시간, 복구 정책 검증 |
 | 플랫폼 및 UI 범위 제한 | 실제 모바일·다른 브라우저, PDF 인쇄 품질 및 오랜 리플레이 검증 |
 | Starlette TestClient 경고 1건 | 의존성 호환성 확인 및 향후 경고 제거 |
@@ -433,14 +434,27 @@ MCT-Data-Preprocessing/
 ├── frontend/               # Streamlit 앱 및 분석 화면
 ├── scripts/                # 데이터 생성·학습·커버리지 보고
 ├── tests/                  # 자동화 테스트
-├── docs/                   # 실험 설계·QA 검증 및 화면 캡처
+├── docs/
+│   ├── final-report.md      # 설계·실험·품질 검증 결과
+│   ├── qa/                  # 요구사항·테스트·결함·추적표
+│   ├── images/              # 서비스 화면
+│   ├── data-requirements.md # 입력과 추론 계약
+│   ├── synthetic-data.md    # 합성 데이터 생성
+│   ├── experiment-plan.md   # 학습 및 선정 기준
+│   ├── stress-plan.md       # 독립 강건성 평가
+│   └── training-guide.md    # 실험 재현 절차
+├── .streamlit/              # 대시보드 설정
+├── .coveragerc              # 커버리지 측정 범위
+├── .gitignore
+├── README.md
 ├── .github/workflows/      # CI
 ├── run_app.py
 ├── requirements.txt
-└── requirements-qa.txt
+├── requirements-qa.txt
+└── requirements-dev.txt
 ```
 
-위 트리는 현재 실행과 검증에 필요한 핵심 구조입니다. 기존 연구 보존 자료와 생성된 로컬 산출물은 생략했습니다.
+위 트리는 현재 실행과 검증에 필요한 핵심 구조입니다. 학습과 테스트로 생성되는 output/ 및 qa-results/는 Git 관리 대상에서 제외합니다.
 
 ---
 
@@ -448,19 +462,14 @@ MCT-Data-Preprocessing/
 
 | 문서 | 내용 |
 | --- | --- |
-| [Phase 1 리팩토링](docs/reports/phase-01-refactoring.md) | 구조 개선 및 초기 분석 |
 | [합성 데이터 설계](docs/synthetic-data.md) | 데이터 생성, 정답, 재현성 |
-| [모델 비교 계획](docs/phase4.md) | 학습·선정·평가 기준 |
-| [Phase 5 서비스 통합](docs/reports/phase-05-service-integration.md) | 실제 모델 및 API 연동 |
-| [Phase 6 API QA](docs/reports/phase-06-api-qa.md) | 결함 재현 및 회귀 검증 |
-| [Phase 8 CI 및 커버리지](docs/reports/phase-08-ci-coverage.md) | 범위 정의, 실행 및 기준 |
-| [Phase 9 UI 개선](docs/reports/phase-09-ui-redesign.md) | 화면, 분석 결과, 검증 기록 |
+| [모델 비교 계획](docs/experiment-plan.md) | 학습·선정·평가 기준 |
 | [요구사항](docs/qa/requirements.md) | 기능별 수용 기준과 검증 상태 |
 | [테스트 계획](docs/qa/test-plan.md) | 범위, 환경, 위험 및 완료 기준 |
 | [테스트 케이스](docs/qa/test-cases.md) | pytest 139개 입력·기대값·실행 결과 |
 | [요구사항 추적표](docs/qa/rtm.md) | 요구사항과 테스트·결함 연결 |
 | [결함 보고서](docs/qa/defect-report.md) | 결함 22건의 원인·조치·회귀 |
 | [테스트 요약](docs/qa/test-summary-report.md) | 최종 커버리지와 잔존 위험 |
-| [Phase 10 최종 검토](docs/reports/phase-10-final-review.md) | 재현 검증과 공개 전 확인 사항 |
+| [최종 보고서](docs/final-report.md) | 시스템 설계, 모델 비교, QA 성과와 한계 |
 
-공개 데모는 독립 합성 자료를 기반으로 합니다. 기존 연구 자료와 Git 이력의 공개 가능 여부는 별도의 권한·보안 검토 대상입니다.
+프로젝트는 독립 합성 데이터로 실행됩니다. 기존 연구 자료가 남은 Git 이력은 공개 승인 전까지 외부에 공유할 수 없습니다.
